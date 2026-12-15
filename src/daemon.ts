@@ -1,0 +1,285 @@
+import type { ChildProcess } from 'node:child_process';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Fastify from 'fastify';
+import { z } from 'zod';
+import { ADAPTERS, getAdapter } from './adapters/index.js';
+import { killProcessTree } from './adapters/utils.js';
+import { HubStore } from './store.js';
+import type { AgentRecord } from './types.js';
+import { createIsolatedWorktree, removeIsolatedWorktree } from './worktree.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PROJECT_ROOT = path.resolve(__dirname, '..');
+const DATA_DIR = process.env.AGENT_HUB_DATA_DIR || path.join(PROJECT_ROOT, 'data');
+const DB_PATH = path.join(DATA_DIR, 'hub.db');
+const WORKTREE_ROOT = path.join(DATA_DIR, 'worktrees');
+
+// Security baseline: ALWAYS bind strictly to 127.0.0.1 (loopback only, never 0.0.0.0)
+const HOST = '127.0.0.1';
+const PORT = Number(process.env.AGENT_HUB_PORT || 4399);
+const MAX_CONCURRENCY = Number(process.env.AGENT_HUB_MAX_CONCURRENCY || 6);
+
+const store = new HubStore(DB_PATH);
+const runningProcs = new Map<string, ChildProcess>();
+const waiters = new Map<string, Array<() => void>>();
+
+function notifyWaiters(agentId: string): void {
+  const list = waiters.get(agentId);
+  if (!list) return;
+  waiters.delete(agentId);
+  for (const resolve of list) {
+    resolve();
+  }
+}
+
+function waitForAgentCompletion(agentId: string, timeoutMs: number): Promise<void> {
+  const current = store.getAgent(agentId);
+  if (!current || current.status !== 'running') {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      const list = waiters.get(agentId);
+      if (list) {
+        const idx = list.indexOf(done);
+        if (idx >= 0) list.splice(idx, 1);
+      }
+      resolve();
+    }, timeoutMs);
+
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+
+    const list = waiters.get(agentId) ?? [];
+    list.push(done);
+    waiters.set(agentId, list);
+  });
+}
+
+function startAgentTurn(agent: AgentRecord, prompt: string): void {
+  const adapter = getAdapter(agent.provider);
+  store.addMessage(agent.id, 'user', prompt);
+  store.updateAgent(agent.id, { status: 'running', last_error: null });
+
+  void adapter
+    .run({
+      agentId: agent.id,
+      cwd: agent.effective_cwd,
+      mode: agent.mode,
+      prompt,
+      model: agent.model,
+      sessionId: agent.cli_session_id,
+      onSpawn: (child) => {
+        runningProcs.set(agent.id, child);
+      },
+      onSessionId: (sid) => {
+        store.updateAgent(agent.id, { cli_session_id: sid });
+      },
+    })
+    .then((result) => {
+      runningProcs.delete(agent.id);
+      const latest = store.getAgent(agent.id);
+      if (!latest || latest.status === 'cancelled') {
+        notifyWaiters(agent.id);
+        return;
+      }
+      if (result.output) {
+        store.addMessage(agent.id, 'assistant', result.output);
+      }
+      store.updateAgent(agent.id, {
+        status: 'done',
+        cli_session_id: result.sessionId ?? latest.cli_session_id,
+        last_output: result.output,
+        last_error: null,
+      });
+      notifyWaiters(agent.id);
+    })
+    .catch((err: unknown) => {
+      runningProcs.delete(agent.id);
+      const latest = store.getAgent(agent.id);
+      if (!latest || latest.status === 'cancelled') {
+        notifyWaiters(agent.id);
+        return;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      store.addMessage(agent.id, 'system', `ERROR: ${message}`);
+      store.updateAgent(agent.id, {
+        status: 'error',
+        last_error: message,
+      });
+      notifyWaiters(agent.id);
+    });
+}
+
+const createAgentSchema = z.object({
+  title: z.string().min(1).max(80).default('Subagent'),
+  provider: z.enum(['claude', 'trae-cli', 'agy', 'codex']),
+  model: z.string().min(1).optional(),
+  cwd: z.string().min(1),
+  mode: z.enum(['readonly', 'write']).default('readonly'),
+  prompt: z.string().min(1),
+  allowInPlace: z.boolean().default(false),
+});
+
+const sendPromptSchema = z.object({
+  prompt: z.string().min(1),
+});
+
+const app = Fastify({ logger: false });
+
+app.get('/health', async () => ({
+  ok: true,
+  host: HOST,
+  port: PORT,
+  runningCount: runningProcs.size,
+  maxConcurrency: MAX_CONCURRENCY,
+}));
+
+app.get('/providers', async () => ({
+  providers: Object.values(ADAPTERS).map((a) => ({
+    id: a.id,
+    description: a.description,
+  })),
+}));
+
+app.get('/agents', async () => ({
+  agents: store.listAgents(),
+}));
+
+app.post('/agents', async (req, reply) => {
+  const parsed = createAgentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return reply.code(400).send({ error: parsed.error.flatten() });
+  }
+  if (runningProcs.size >= MAX_CONCURRENCY) {
+    return reply.code(429).send({
+      error: `Max concurrency (${MAX_CONCURRENCY}) reached. Wait or cancel an existing agent first.`,
+    });
+  }
+
+  const input = parsed.data;
+  const agentId = `agt_${crypto.randomBytes(6).toString('hex')}`;
+  let effectiveCwd = path.resolve(input.cwd);
+  let worktreePath: string | null = null;
+  let branchName: string | null = null;
+
+  // Hard constraint: write mode forces git worktree isolation unless allowInPlace=true
+  if (input.mode === 'write' && !input.allowInPlace) {
+    try {
+      const wt = createIsolatedWorktree(effectiveCwd, agentId, WORKTREE_ROOT);
+      effectiveCwd = wt.worktreePath;
+      worktreePath = wt.worktreePath;
+      branchName = wt.branchName;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return reply.code(400).send({ error: msg });
+    }
+  }
+
+  const agent = store.createAgent({
+    id: agentId,
+    title: input.title,
+    provider: input.provider,
+    model: input.model ?? null,
+    mode: input.mode,
+    originalCwd: path.resolve(input.cwd),
+    effectiveCwd,
+    worktreePath,
+    branchName,
+  });
+
+  startAgentTurn(agent, input.prompt);
+
+  return reply.code(201).send({ agent });
+});
+
+app.get('/agents/:id', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const query = req.query as { wait?: string; timeoutMs?: string };
+
+  const existing = store.getAgent(id);
+  if (!existing) {
+    return reply.code(404).send({ error: `Agent ${id} not found` });
+  }
+
+  if (query.wait === 'true' && existing.status === 'running') {
+    const timeoutMs = Math.min(Math.max(Number(query.timeoutMs || 120000), 1000), 300000);
+    await waitForAgentCompletion(id, timeoutMs);
+  }
+
+  const updated = store.getAgent(id)!;
+  const messages = store.getMessages(id, 20);
+  return { agent: updated, messages };
+});
+
+app.post('/agents/:id/prompt', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const parsed = sendPromptSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return reply.code(400).send({ error: parsed.error.flatten() });
+  }
+
+  const agent = store.getAgent(id);
+  if (!agent) {
+    return reply.code(404).send({ error: `Agent ${id} not found` });
+  }
+  if (agent.status === 'running') {
+    return reply.code(409).send({ error: `Agent ${id} is currently running` });
+  }
+  if (runningProcs.size >= MAX_CONCURRENCY) {
+    return reply.code(429).send({ error: `Max concurrency (${MAX_CONCURRENCY}) reached.` });
+  }
+
+  startAgentTurn(agent, parsed.data.prompt);
+  return { agent: store.getAgent(id) };
+});
+
+app.post('/agents/:id/cancel', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const agent = store.getAgent(id);
+  if (!agent) {
+    return reply.code(404).send({ error: `Agent ${id} not found` });
+  }
+
+  const proc = runningProcs.get(id);
+  store.updateAgent(id, { status: 'cancelled' });
+  if (proc) {
+    await killProcessTree(proc);
+    runningProcs.delete(id);
+  }
+  notifyWaiters(id);
+  return { agent: store.getAgent(id) };
+});
+
+app.delete('/agents/:id', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const query = req.query as { cleanupWorktree?: string };
+  const agent = store.getAgent(id);
+  if (!agent) {
+    return reply.code(404).send({ error: `Agent ${id} not found` });
+  }
+
+  const proc = runningProcs.get(id);
+  if (proc) {
+    await killProcessTree(proc);
+    runningProcs.delete(id);
+  }
+
+  if (query.cleanupWorktree === 'true' && agent.worktree_path) {
+    removeIsolatedWorktree(agent.original_cwd, agent.worktree_path, agent.branch_name);
+  }
+
+  store.deleteAgent(id);
+  notifyWaiters(id);
+  return { deleted: true, id };
+});
+
+app.listen({ host: HOST, port: PORT }).then(() => {
+  console.log(`[local-agent-hub] Daemon listening strictly on http://${HOST}:${PORT}`);
+  console.log(`[local-agent-hub] SQLite DB: ${DB_PATH}`);
+  console.log(`[local-agent-hub] Worktrees: ${WORKTREE_ROOT}`);
+});

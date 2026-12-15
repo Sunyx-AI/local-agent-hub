@@ -1,0 +1,75 @@
+import type { AdapterRunParams, AdapterRunResult, ProviderAdapter } from '../types.js';
+import { createLineParser, extractTextFromJsonEvent, spawnCli } from './utils.js';
+
+export const claudeAdapter: ProviderAdapter = {
+  id: 'claude',
+  description: 'Claude Code CLI — 擅长复杂架构分析、代码审查和疑难 Bug 排查',
+
+  run(params: AdapterRunParams): Promise<AdapterRunResult> {
+    return new Promise((resolve, reject) => {
+      const cmd = process.env.CLAUDE_CLI_CMD || 'claude';
+      const args: string[] = [
+        '-p',
+        params.prompt,
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--permission-mode',
+        params.mode === 'readonly' ? 'plan' : 'acceptEdits',
+      ];
+
+      if (params.model) {
+        args.push('--model', params.model);
+      }
+      if (params.sessionId) {
+        args.push('--resume', params.sessionId);
+      }
+
+      const child = spawnCli(cmd, args, params.cwd);
+      params.onSpawn?.(child);
+      child.stdin?.end();
+
+      let sessionId: string | null = params.sessionId ?? null;
+      let finalResult = '';
+      const chunks: string[] = [];
+      let stderrText = '';
+
+      const onLine = createLineParser((line) => {
+        try {
+          const evt = JSON.parse(line) as Record<string, unknown>;
+          if (typeof evt.session_id === 'string' && evt.session_id) {
+            sessionId = evt.session_id;
+            params.onSessionId?.(sessionId);
+          }
+          if (evt.type === 'result' && typeof evt.result === 'string') {
+            finalResult = evt.result;
+          } else {
+            const text = extractTextFromJsonEvent(evt);
+            if (text) {
+              chunks.push(text);
+              params.onProgress?.(text);
+            }
+          }
+        } catch {
+          chunks.push(line);
+          params.onProgress?.(line);
+        }
+      });
+
+      child.stdout?.on('data', onLine);
+      child.stderr?.on('data', (d: Buffer) => {
+        stderrText += d.toString();
+      });
+
+      child.on('error', (err) => reject(err));
+      child.on('close', (code) => {
+        const output = (finalResult || chunks.join('\n')).trim();
+        if (code !== 0 && !output) {
+          reject(new Error(`claude exited with code ${code}: ${stderrText.trim()}`));
+          return;
+        }
+        resolve({ output: output || stderrText.trim(), sessionId });
+      });
+    });
+  },
+};
