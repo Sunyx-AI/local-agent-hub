@@ -1,8 +1,4 @@
-export function renderDashboardHtml(authToken: string): string {
-  return DASHBOARD_HTML.replace('__HUB_TOKEN__', JSON.stringify(authToken));
-}
-
-const DASHBOARD_HTML = `<!DOCTYPE html>
+export const DASHBOARD_HTML = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
@@ -829,19 +825,74 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- Auth Token Modal -->
+  <div id="auth-modal" class="modal-backdrop">
+    <div class="modal" style="max-width:460px;">
+      <div class="modal-head">
+        <h3>本地访问令牌解锁</h3>
+      </div>
+      <div class="modal-body">
+        <div style="font-size:12.5px; color:var(--text-dim); line-height:1.6;">
+          为防止本机其他进程窃取权限，首页不再内嵌令牌。<br/>
+          推荐在终端直接运行 <code style="color:var(--text); font-family:var(--mono);">agent-hub-daemon open</code> 一键免密打开；或将 <code style="color:var(--text); font-family:var(--mono);">~/.local-agent-hub/auth.token</code> 内容粘贴到下方：
+        </div>
+        <div class="field">
+          <label>X-Hub-Token</label>
+          <input id="auth-token-input" type="password" placeholder="粘贴 ~/.local-agent-hub/auth.token 中的令牌" onkeydown="if(event.key==='Enter') saveAuthToken()" />
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="primary" onclick="saveAuthToken()">解锁看板</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script>
-    const HUB_TOKEN = __HUB_TOKEN__;
+    const TOKEN_STORAGE_KEY = 'local_agent_hub_token';
+    const COLLAPSED_STORAGE_KEY = 'local_agent_hub_live_collapsed';
+
+    function initTokenFromHash() {
+      const hash = window.location.hash || '';
+      const m = hash.match(/token=([^&]+)/);
+      if (m && m[1]) {
+        const t = decodeURIComponent(m[1]).trim();
+        if (t) {
+          localStorage.setItem(TOKEN_STORAGE_KEY, t);
+          history.replaceState(null, '', window.location.pathname + window.location.search);
+          return t;
+        }
+      }
+      return localStorage.getItem(TOKEN_STORAGE_KEY) || '';
+    }
+
+    let HUB_TOKEN = initTokenFromHash();
     let allAgents = [];
     let cachedProviders = [];
     let selectedAgentId = null;
     let currentFilter = 'all';
-    const liveCollapsedByAgent = {};
+    const liveCollapsedByAgent = (() => {
+      try { return JSON.parse(localStorage.getItem(COLLAPSED_STORAGE_KEY) || '{}') || {}; }
+      catch { return {}; }
+    })();
 
-    function apiFetch(url, options = {}) {
+    function saveAuthToken() {
+      const val = document.getElementById('auth-token-input').value.trim();
+      if (!val) { showToast('请输入令牌'); return; }
+      HUB_TOKEN = val;
+      localStorage.setItem(TOKEN_STORAGE_KEY, val);
+      closeModal('auth-modal');
+      refreshAll();
+    }
+
+    async function apiFetch(url, options = {}) {
       const headers = Object.assign({ 'X-Hub-Token': HUB_TOKEN }, options.headers || {});
-      return fetch(url, Object.assign({}, options, { headers }));
+      const res = await fetch(url, Object.assign({}, options, { headers }));
+      if (res.status === 401) {
+        openModal('auth-modal');
+      }
+      return res;
     }
 
     function toggleLivePanel() {
@@ -849,6 +900,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       const panel = document.getElementById('live-panel');
       const nowCollapsed = !panel.classList.contains('collapsed');
       liveCollapsedByAgent[selectedAgentId] = nowCollapsed;
+      try { localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify(liveCollapsedByAgent)); } catch {}
       panel.classList.toggle('collapsed', nowCollapsed);
     }
 

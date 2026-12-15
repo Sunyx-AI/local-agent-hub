@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import type { ChildProcess } from 'node:child_process';
+import { execFile, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +12,7 @@ import { HubConfigStore } from './config.js';
 import { discoverProvider } from './discovery.js';
 import { HubStore } from './store.js';
 import type { AgentRecord, ProviderId } from './types.js';
-import { renderDashboardHtml } from './ui.js';
+import { DASHBOARD_HTML } from './ui.js';
 import { createIsolatedWorktree, removeIsolatedWorktree } from './worktree.js';
 
 const DATA_DIR = process.env.AGENT_HUB_DATA_DIR || path.join(os.homedir(), '.local-agent-hub');
@@ -113,6 +113,23 @@ if (cliSubcommand === 'set-model') {
   process.exit(0);
 }
 
+if (cliSubcommand === 'open') {
+  const token = readLocalToken();
+  const url = token
+    ? `http://${HOST}:${PORT}/#token=${encodeURIComponent(token)}`
+    : `http://${HOST}:${PORT}/`;
+  console.log(`[local-agent-hub] Opening dashboard: http://${HOST}:${PORT}/`);
+  if (process.platform === 'win32') {
+    execFile('cmd.exe', ['/c', 'start', '', url], () => process.exit(0));
+  } else if (process.platform === 'darwin') {
+    execFile('open', [url], () => process.exit(0));
+  } else {
+    execFile('xdg-open', [url], () => process.exit(0));
+  }
+  await new Promise((r) => setTimeout(r, 800));
+  process.exit(0);
+}
+
 if (cliSubcommand === 'watch') {
   const targetId = process.argv[3];
   if (!targetId) {
@@ -158,8 +175,20 @@ const store = new HubStore(DB_PATH);
 const runningProcs = new Map<string, ChildProcess>();
 const waiters = new Map<string, Array<() => void>>();
 
-// Per-daemon random local auth token (prevents unauthorized cross-origin/local access)
-const AUTH_TOKEN = crypto.randomBytes(24).toString('hex');
+// Persistent local auth token: created once (mode 0600) and reused across restarts
+// Delete ~/.local-agent-hub/auth.token manually anytime to rotate.
+function loadOrCreateAuthToken(): string {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const existing = readLocalToken();
+  if (existing.length >= 32) {
+    return existing;
+  }
+  const fresh = crypto.randomBytes(24).toString('hex');
+  fs.writeFileSync(TOKEN_PATH, fresh, { encoding: 'utf8', mode: 0o600 });
+  return fresh;
+}
+
+const AUTH_TOKEN = loadOrCreateAuthToken();
 
 function appendLiveLog(agentId: string, text: string): void {
   store.addActivityLog(agentId, text);
@@ -308,7 +337,7 @@ app.addHook('onRequest', async (req, reply) => {
 });
 
 app.get('/', async (_req, reply) => {
-  return reply.type('text/html; charset=utf-8').send(renderDashboardHtml(AUTH_TOKEN));
+  return reply.type('text/html; charset=utf-8').send(DASHBOARD_HTML);
 });
 
 app.get('/health', async () => ({
@@ -329,7 +358,6 @@ async function gracefulShutdown(): Promise<void> {
   }
   try {
     fs.rmSync(PID_PATH, { force: true });
-    fs.rmSync(TOKEN_PATH, { force: true });
   } catch {
     // ignore
   }
@@ -540,9 +568,7 @@ process.on('SIGTERM', () => {
 });
 
 app.listen({ host: HOST, port: PORT }).then(() => {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(PID_PATH, String(process.pid), 'utf8');
-  fs.writeFileSync(TOKEN_PATH, AUTH_TOKEN, { encoding: 'utf8', mode: 0o600 });
   console.log(`[local-agent-hub] Daemon (PID ${process.pid}) listening strictly on http://${HOST}:${PORT}`);
   console.log(`[local-agent-hub] SQLite DB: ${DB_PATH}`);
   console.log(`[local-agent-hub] Worktrees: ${WORKTREE_ROOT}`);

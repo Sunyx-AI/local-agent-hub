@@ -102,6 +102,12 @@ async function callDaemon(endpoint: string, init?: RequestInit): Promise<unknown
     res = await doFetch();
   }
 
+  // If daemon rotated auth.token after restart, re-read auth.token and retry once
+  if (res.status === 401) {
+    await new Promise((r) => setTimeout(r, 150));
+    res = await doFetch();
+  }
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(`Daemon error (${res.status}): ${JSON.stringify(data)}`);

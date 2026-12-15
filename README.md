@@ -21,16 +21,22 @@ npm link
 
 平时**不需要手动开黑框**：当主 Agent 第一次调用 MCP 工具时，`agent-hub-mcp` 会自动在后台静默拉起守护进程（日志写入 `~/.local-agent-hub/daemon.log`）。
 
-- **本地可视化看板（纯离线，零外网资源）**：守护进程运行后，浏览器打开 **`http://127.0.0.1:4399/`** 即可查看所有子 Agent 状态、对话记录、分支信息、在线改持久化模型、发送追问、一键中止/清理 Worktree 或关闭守护进程。
+- **本地可视化看板（纯离线，零外网资源）**：运行 **`agent-hub-daemon open`** 一键带本机随机令牌免密打开看板（`http://127.0.0.1:4399/`），支持查看状态、对话记录、持久化执行过程日志、在线改模型、发送追问、一键中止/清理 Worktree 或关闭守护进程。
 - **全局协作规则模板**：将 [docs/global-rule.GEMINI.md](./docs/global-rule.GEMINI.md) 复制到 `~/.gemini/config/GEMINI.md`，即可让 `agy` 自动判断何时拆分任务给子 Agent。
 
 如需手动查看状态或关闭：
 
 ```powershell
+# 一键带本地令牌打开看板
+agent-hub-daemon open
+
 # 查看守护进程状态与 PID
 agent-hub-daemon status
 
-# 一键优雅关闭（自动停掉正在跑的子 Agent 并清理 PID）
+# 实时跟踪某个子 Agent 的执行过程
+agent-hub-daemon watch <agentId>
+
+# 一键优雅关闭（自动停掉正在跑的子 Agent 并清理 PID/Token）
 agent-hub-daemon stop
 
 # 如需在前台直接看实时日志

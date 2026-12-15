@@ -151,6 +151,16 @@ export class HubStore {
     this.db
       .prepare('INSERT INTO activity_logs (agent_id, text, created_at) VALUES (?, ?, ?)')
       .run(agentId, clean, new Date().toISOString());
+    // Cap stored activity logs per agent to the latest 200 entries to prevent unbounded DB growth
+    this.db
+      .prepare(
+        `DELETE FROM activity_logs
+         WHERE agent_id = ?
+           AND id NOT IN (
+             SELECT id FROM activity_logs WHERE agent_id = ? ORDER BY id DESC LIMIT 200
+           )`,
+      )
+      .run(agentId, agentId);
   }
 
   getActivityLogs(agentId: string, limit = 120): Array<{ ts: string; text: string }> {
