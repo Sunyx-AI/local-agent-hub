@@ -43,11 +43,21 @@ export const claudeAdapter: ProviderAdapter = {
           }
           if (evt.type === 'result' && typeof evt.result === 'string') {
             finalResult = evt.result;
+            params.onProgress?.('✓ 任务执行完成');
           } else {
+            const message = evt.message as Record<string, unknown> | undefined;
+            if (message && Array.isArray(message.content)) {
+              for (const block of message.content) {
+                if (block && typeof block === 'object' && (block as { type?: string }).type === 'tool_use') {
+                  const name = (block as { name?: string }).name || 'tool';
+                  params.onProgress?.(`🔧 调用工具: ${name}`);
+                }
+              }
+            }
             const text = extractTextFromJsonEvent(evt);
             if (text) {
               chunks.push(text);
-              params.onProgress?.(text);
+              params.onProgress?.(`💬 ${text.slice(0, 120)}${text.length > 120 ? '...' : ''}`);
             }
           }
         } catch {

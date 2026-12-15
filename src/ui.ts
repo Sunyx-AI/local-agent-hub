@@ -445,6 +445,39 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       color: var(--text-faint);
       font-family: var(--mono);
     }
+    .live-panel {
+      margin: 0 24px 12px;
+      background: #0b0d14;
+      border: 1px solid rgba(108, 140, 255, 0.35);
+      border-radius: 10px;
+      overflow: hidden;
+      display: none;
+    }
+    .live-panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 12px;
+      background: rgba(108, 140, 255, 0.10);
+      border-bottom: 1px solid var(--border);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #93b4ff;
+      font-family: var(--mono);
+    }
+    .live-panel-body {
+      max-height: 150px;
+      overflow-y: auto;
+      padding: 8px 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-dim);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .live-line { display: flex; gap: 8px; }
+    .live-ts { color: var(--text-faint); flex-shrink: 0; }
 
     .composer {
       padding: 14px 24px 18px;
@@ -700,6 +733,13 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
           <div id="detail-actions" class="detail-actions"></div>
         </div>
         <div id="chat-stream" class="chat-stream"></div>
+        <div id="live-panel" class="live-panel">
+          <div class="live-panel-head">
+            <span style="display:flex; align-items:center; gap:7px;"><span class="dot ok"></span>实时执行动态 · Live Activity</span>
+            <span id="live-count" style="color:var(--text-faint);"></span>
+          </div>
+          <div id="live-panel-body" class="live-panel-body"></div>
+        </div>
         <div class="composer" id="composer">
           <div class="composer-box">
             <textarea id="followup-input" rows="2" placeholder="输入追问或返工意见，延续当前 Session 上下文... (Ctrl + Enter 发送)" onkeydown="handleComposerKey(event)"></textarea>
@@ -1126,7 +1166,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
     async function loadAgentDetail(id) {
       const res = await fetch('/agents/' + encodeURIComponent(id));
       if (!res.ok) return;
-      const { agent, messages } = await res.json();
+      const { agent, messages, liveLogs } = await res.json();
       document.getElementById('empty-state').style.display = 'none';
       document.getElementById('detail-view').style.display = 'flex';
 
@@ -1156,6 +1196,21 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
         '</div>'
       ).join('') || '<div style="color:var(--text-faint); font-size:13px;">等待输出...</div>';
       if (nearBottom) stream.scrollTop = stream.scrollHeight;
+
+      const livePanel = document.getElementById('live-panel');
+      const liveBody = document.getElementById('live-panel-body');
+      const liveCount = document.getElementById('live-count');
+      const logs = liveLogs || [];
+      if (agent.status === 'running' && logs.length > 0) {
+        livePanel.style.display = 'block';
+        liveCount.textContent = logs.length + ' 条事件';
+        liveBody.innerHTML = logs.map((l) =>
+          '<div class="live-line"><span class="live-ts">' + escapeHtml((l.ts || '').slice(11, 19)) + '</span><span>' + escapeHtml(l.text) + '</span></div>'
+        ).join('');
+        liveBody.scrollTop = liveBody.scrollHeight;
+      } else {
+        livePanel.style.display = 'none';
+      }
 
       document.getElementById('composer').style.display = agent.status === 'running' ? 'none' : 'block';
     }

@@ -52,11 +52,26 @@ export const codexAdapter: ProviderAdapter = {
             sessionId = evt.thread_id;
             params.onSessionId?.(sessionId);
           }
-          if (evt.type === 'item.completed' && evt.item && typeof evt.item === 'object') {
+          if (evt.item && typeof evt.item === 'object') {
             const item = evt.item as Record<string, unknown>;
-            if (item.type === 'agent_message' && typeof item.text === 'string') {
-              agentMessages.push(item.text);
-              params.onProgress?.(item.text);
+            if (evt.type === 'item.started') {
+              if (item.type === 'command_execution' && typeof item.command === 'string') {
+                params.onProgress?.(`▶ 执行命令: ${item.command}`);
+              } else if (item.type === 'mcp_tool_call' && typeof item.tool === 'string') {
+                params.onProgress?.(`🔧 调用 MCP 工具: ${item.tool}`);
+              } else if (item.type === 'reasoning') {
+                params.onProgress?.('💭 正在推理分析...');
+              }
+            } else if (evt.type === 'item.completed') {
+              if (item.type === 'agent_message' && typeof item.text === 'string') {
+                agentMessages.push(item.text);
+                params.onProgress?.(`💬 输出回复 (${item.text.length} 字)`);
+              } else if (item.type === 'command_execution' && typeof item.command === 'string') {
+                const exit = typeof item.exit_code === 'number' ? ` (exit ${item.exit_code})` : '';
+                params.onProgress?.(`✓ 命令完成${exit}: ${item.command}`);
+              } else if (item.type === 'file_change') {
+                params.onProgress?.('✎ 已修改工作区文件');
+              }
             }
           }
         } catch {

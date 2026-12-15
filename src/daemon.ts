@@ -86,9 +86,56 @@ if (cliSubcommand === 'set-model') {
   process.exit(0);
 }
 
+if (cliSubcommand === 'watch') {
+  const targetId = process.argv[3];
+  if (!targetId) {
+    console.error('Usage: agent-hub-daemon watch <agentId>');
+    process.exit(1);
+  }
+  let printed = 0;
+  for (;;) {
+    try {
+      const res = await fetch(`http://${HOST}:${PORT}/agents/${encodeURIComponent(targetId)}`);
+      if (!res.ok) {
+        console.error(`Agent ${targetId} not found.`);
+        process.exit(1);
+      }
+      const data = (await res.json()) as {
+        agent: AgentRecord;
+        liveLogs?: Array<{ ts: string; text: string }>;
+      };
+      const logs = data.liveLogs ?? [];
+      while (printed < logs.length) {
+        const entry = logs[printed++];
+        console.log(`[${entry.ts.slice(11, 19)}] ${entry.text}`);
+      }
+      if (data.agent.status !== 'running') {
+        console.log(`\n--- status: ${data.agent.status} ---`);
+        if (data.agent.last_output) console.log(data.agent.last_output);
+        if (data.agent.last_error) console.error(data.agent.last_error);
+        process.exit(0);
+      }
+    } catch {
+      console.error(`Daemon unreachable on http://${HOST}:${PORT}`);
+      process.exit(1);
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
 const store = new HubStore(DB_PATH);
 const runningProcs = new Map<string, ChildProcess>();
 const waiters = new Map<string, Array<() => void>>();
+const liveLogs = new Map<string, Array<{ ts: string; text: string }>>();
+
+function appendLiveLog(agentId: string, text: string): void {
+  const clean = text.trim();
+  if (!clean) return;
+  const list = liveLogs.get(agentId) ?? [];
+  list.push({ ts: new Date().toISOString(), text: clean });
+  if (list.length > 80) list.shift();
+  liveLogs.set(agentId, list);
+}
 
 function notifyWaiters(agentId: string): void {
   const list = waiters.get(agentId);
@@ -129,6 +176,7 @@ function startAgentTurn(agent: AgentRecord, prompt: string): void {
   const adapter = getAdapter(agent.provider);
   store.addMessage(agent.id, 'user', prompt);
   store.updateAgent(agent.id, { status: 'running', last_error: null });
+  liveLogs.set(agent.id, [{ ts: new Date().toISOString(), text: `🚀 启动 ${agent.provider}${agent.model ? '/' + agent.model : ''} (${agent.mode})` }]);
 
   void adapter
     .run({
@@ -143,6 +191,9 @@ function startAgentTurn(agent: AgentRecord, prompt: string): void {
       },
       onSessionId: (sid) => {
         store.updateAgent(agent.id, { cli_session_id: sid });
+      },
+      onProgress: (chunk) => {
+        appendLiveLog(agent.id, chunk);
       },
     })
     .then((result) => {
@@ -347,7 +398,7 @@ app.get('/agents/:id', async (req, reply) => {
 
   const updated = store.getAgent(id)!;
   const messages = store.getMessages(id, 20);
-  return { agent: updated, messages };
+  return { agent: updated, messages, liveLogs: liveLogs.get(id) ?? [] };
 });
 
 app.post('/agents/:id/prompt', async (req, reply) => {
