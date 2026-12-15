@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { execFile, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import { z } from 'zod';
 import { ADAPTERS, getAdapter } from './adapters/index.js';
@@ -114,19 +115,50 @@ if (cliSubcommand === 'set-model') {
 }
 
 if (cliSubcommand === 'open') {
+  const isUp = async (): Promise<boolean> => {
+    try {
+      const r = await fetch(`http://${HOST}:${PORT}/health`, { signal: AbortSignal.timeout(1000) });
+      return r.ok;
+    } catch {
+      return false;
+    }
+  };
+
+  if (!(await isUp())) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const logFd = fs.openSync(path.join(DATA_DIR, 'daemon.log'), 'a');
+    const selfEntry = fileURLToPath(import.meta.url);
+    const child = spawn(process.execPath, [selfEntry], {
+      detached: true,
+      windowsHide: true,
+      stdio: ['ignore', logFd, logFd],
+      env: process.env,
+    });
+    child.unref();
+    fs.closeSync(logFd);
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      if (await isUp()) break;
+    }
+  }
+
   const token = readLocalToken();
   const url = token
     ? `http://${HOST}:${PORT}/#token=${encodeURIComponent(token)}`
     : `http://${HOST}:${PORT}/`;
-  console.log(`[local-agent-hub] Opening dashboard: http://${HOST}:${PORT}/`);
+  console.log(`[local-agent-hub] Daemon is ready. Opening dashboard: http://${HOST}:${PORT}/`);
   if (process.platform === 'win32') {
-    execFile('cmd.exe', ['/c', 'start', '', url], () => process.exit(0));
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-Command', `Start-Process '${url.replace(/'/g, "''")}'`],
+      () => process.exit(0),
+    );
   } else if (process.platform === 'darwin') {
     execFile('open', [url], () => process.exit(0));
   } else {
     execFile('xdg-open', [url], () => process.exit(0));
   }
-  await new Promise((r) => setTimeout(r, 800));
+  await new Promise((r) => setTimeout(r, 1000));
   process.exit(0);
 }
 
