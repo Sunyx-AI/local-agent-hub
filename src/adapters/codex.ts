@@ -12,6 +12,10 @@ export const codexAdapter: ProviderAdapter = {
       const model = assertSafeCliArg('model', params.model || defaultModel);
       const sandbox = params.mode === 'readonly' ? 'read-only' : 'workspace-write';
 
+      const effortArgs = params.effort
+        ? ['-c', `model_reasoning_effort=${assertSafeCliArg('effort', params.effort)}`]
+        : [];
+
       const args: string[] = params.sessionId
         ? [
             'exec',
@@ -21,6 +25,7 @@ export const codexAdapter: ProviderAdapter = {
             '--skip-git-repo-check',
             '-m',
             model,
+            ...effortArgs,
             '-',
           ]
         : [
@@ -31,6 +36,7 @@ export const codexAdapter: ProviderAdapter = {
             sandbox,
             '-m',
             model,
+            ...effortArgs,
             '-',
           ];
 

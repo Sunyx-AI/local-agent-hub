@@ -804,14 +804,20 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
         </div>
         <div class="field-row">
           <div class="field">
-            <label>工作目录（绝对路径）</label>
-            <input id="new-cwd" type="text" value="D:\\CAE-master" />
-          </div>
-          <div class="field">
             <label>模型（自动扫描可选，或手动输入）</label>
             <input id="new-model" list="new-model-datalist" type="text" placeholder="留空 = 使用默认模型" />
             <datalist id="new-model-datalist"></datalist>
           </div>
+          <div class="field">
+            <label>思考程度（自动探测可选）</label>
+            <select id="new-effort">
+              <option value="">沿用默认</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>工作目录（绝对路径）</label>
+          <input id="new-cwd" type="text" value="D:\\CAE-master" />
         </div>
         <div class="field">
           <label>初始 Prompt</label>
@@ -1073,12 +1079,18 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       const p = cachedProviders.find((x) => x.id === pid);
       const dl = document.getElementById('new-model-datalist');
       const input = document.getElementById('new-model');
+      const effortSel = document.getElementById('new-effort');
       const models = (p && p.availableModels) ? p.availableModels : [];
+      const efforts = (p && p.availableEfforts) ? p.availableEfforts : [];
       dl.innerHTML = models.map((m) => '<option value="' + escapeHtml(m) + '"></option>').join('');
       input.value = (p && p.configuredDefaultModel) ? p.configuredDefaultModel : '';
       input.placeholder = models.length > 0
         ? '点击下拉选择（已发现 ' + models.length + ' 个模型），或留空用默认'
         : '留空 = 沿用原 CLI 默认，或手动输入模型名';
+      const curEffort = (p && p.configuredDefaultEffort) ? p.configuredDefaultEffort : '';
+      effortSel.innerHTML = ['<option value="">沿用默认</option>']
+        .concat(efforts.map((e) => '<option value="' + escapeHtml(e) + '"' + (curEffort === e ? ' selected' : '') + '>' + escapeHtml(e) + '</option>'))
+        .join('');
     }
 
     async function openModelsModal(forceRefresh = false) {
@@ -1091,7 +1103,9 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       document.getElementById('config-path').textContent = data.configPath || '';
       list.innerHTML = (data.providers || []).map((p) => {
         const val = p.configuredDefaultModel || '';
+        const effVal = p.configuredDefaultEffort || '';
         const models = p.availableModels || [];
+        const efforts = p.availableEfforts || [];
         const statusBadge = p.available
           ? '<span class="badge done">本机可用</span>'
           : '<span class="badge mode-readonly">未安装</span>';
@@ -1102,6 +1116,16 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
           .concat(isCustom ? ['<option value="' + escapeHtml(val) + '" selected>' + escapeHtml(val) + ' (自定义)</option>'] : [])
           .concat(['<option value="__custom__">手动输入其他模型...</option>'])
           .join('');
+        const effortSelect = efforts.length > 0
+          ? '<select id="eff-' + escapeHtml(p.id) + '" class="model-select" style="flex:0 0 120px;" title="思考程度">' +
+              ['<option value="">思考: 默认</option>']
+                .concat(efforts.map((e) => '<option value="' + escapeHtml(e) + '"' + (effVal === e ? ' selected' : '') + '>思考: ' + escapeHtml(e) + '</option>'))
+                .join('') +
+            '</select>'
+          : '';
+        const summary = val || effVal
+          ? '独立覆盖：' + (val || '默认模型') + (effVal ? ' · 思考 ' + effVal : '')
+          : '跟随原 CLI 默认';
 
         return '<div class="model-item">' +
           '<div class="model-item-top">' +
@@ -1109,7 +1133,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
               '<span class="badge provider">' + escapeHtml(p.id) + '</span>' +
               statusBadge +
             '</div>' +
-            '<span style="font-size:11px; color:var(--text-faint);">' + (val ? '独立覆盖：' + escapeHtml(val) : '跟随原 CLI 默认') + '</span>' +
+            '<span style="font-size:11px; color:var(--text-faint);">' + escapeHtml(summary) + '</span>' +
           '</div>' +
           '<div style="font-size:12px; color:var(--text-dim);">' + escapeHtml(p.description) + '</div>' +
           (p.binaryPath ? '<div style="font-size:11px; color:var(--text-faint); font-family:var(--mono); overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(p.binaryPath) + '</div>' : '') +
@@ -1118,6 +1142,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
               ? '<select id="sel-' + escapeHtml(p.id) + '" class="model-select" onchange="onModelSelectChange(\\'' + escapeHtml(p.id) + '\\')">' + options + '</select>'
               : '') +
             '<input id="cfg-' + escapeHtml(p.id) + '" type="text" value="' + escapeHtml(val) + '" placeholder="留空 = 沿用原 CLI 默认" style="' + (hasDropdown ? 'display:none;' : '') + '" />' +
+            effortSelect +
             '<button class="primary sm" onclick="saveModel(\\'' + escapeHtml(p.id) + '\\')">保存</button>' +
           '</div>' +
         '</div>';
@@ -1139,18 +1164,22 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
     async function saveModel(provider) {
       const sel = document.getElementById('sel-' + provider);
       const inp = document.getElementById('cfg-' + provider);
+      const eff = document.getElementById('eff-' + provider);
       let val = inp ? inp.value.trim() : '';
       if (sel && sel.style.display !== 'none' && sel.value !== '__custom__') {
         val = sel.value.trim();
       }
+      const effortVal = eff ? eff.value.trim() : undefined;
+      const body = { provider, model: val || null };
+      if (effortVal !== undefined) body.effort = effortVal || null;
       const res = await apiFetch('/config/model', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, model: val || null }),
+        body: JSON.stringify(body),
       });
       if (res.ok) {
-        showToast('已更新 ' + provider + ' 模型：' + (val || '沿用原 CLI 默认'));
-        openModelsModal();
+        showToast('已保存 ' + provider + '：' + (val || '默认模型') + (effortVal ? ' / 思考 ' + effortVal : ''));
+        openModelsModal(false);
       } else {
         showToast('保存失败');
       }
@@ -1162,6 +1191,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       const mode = document.getElementById('new-mode').value;
       const cwd = document.getElementById('new-cwd').value.trim();
       const model = document.getElementById('new-model').value.trim();
+      const effort = document.getElementById('new-effort').value.trim();
       const prompt = document.getElementById('new-prompt').value.trim();
       if (!cwd || !prompt) {
         showToast('请填写工作目录和 Prompt');
@@ -1169,6 +1199,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       }
       const body = { title, provider, mode, cwd, prompt };
       if (model) body.model = model;
+      if (effort) body.effort = effort;
       const res = await apiFetch('/agents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

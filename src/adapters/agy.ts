@@ -19,6 +19,9 @@ export const agyAdapter: ProviderAdapter = {
       if (params.model) {
         args.push('--model', assertSafeCliArg('model', params.model));
       }
+      if (params.effort) {
+        args.push('--effort', assertSafeCliArg('effort', params.effort));
+      }
       if (params.sessionId) {
         args.push('--resume', assertSafeCliArg('sessionId', params.sessionId));
       }

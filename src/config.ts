@@ -4,9 +4,10 @@ import type { ProviderId } from './types.js';
 
 export interface HubConfig {
   defaultModels: Record<ProviderId, string | null>;
+  defaultEfforts: Record<ProviderId, string | null>;
 }
 
-const DEFAULT_MODELS: Record<ProviderId, string | null> = {
+const EMPTY_PROVIDERS: Record<ProviderId, string | null> = {
   claude: null,
   'trae-cli': null,
   agy: null,
@@ -29,7 +30,8 @@ export class HubConfigStore {
     if (!fs.existsSync(this.configPath)) {
       fs.mkdirSync(path.dirname(this.configPath), { recursive: true });
       const initial: HubConfig = {
-        defaultModels: { ...DEFAULT_MODELS },
+        defaultModels: { ...EMPTY_PROVIDERS },
+        defaultEfforts: { ...EMPTY_PROVIDERS },
       };
       fs.writeFileSync(this.configPath, JSON.stringify(initial, null, 2) + '\n', 'utf8');
     }
@@ -40,16 +42,22 @@ export class HubConfigStore {
     try {
       const raw = JSON.parse(fs.readFileSync(this.configPath, 'utf8')) as {
         defaultModels?: Partial<Record<ProviderId, string | null>>;
+        defaultEfforts?: Partial<Record<ProviderId, string | null>>;
       };
       return {
         defaultModels: {
-          ...DEFAULT_MODELS,
+          ...EMPTY_PROVIDERS,
           ...(raw.defaultModels ?? {}),
+        },
+        defaultEfforts: {
+          ...EMPTY_PROVIDERS,
+          ...(raw.defaultEfforts ?? {}),
         },
       };
     } catch {
       return {
-        defaultModels: { ...DEFAULT_MODELS },
+        defaultModels: { ...EMPTY_PROVIDERS },
+        defaultEfforts: { ...EMPTY_PROVIDERS },
       };
     }
   }
@@ -60,9 +68,18 @@ export class HubConfigStore {
     return typeof val === 'string' && val.trim() ? val.trim() : null;
   }
 
-  setDefaultModel(provider: ProviderId, model: string | null): HubConfig {
+  getDefaultEffort(provider: ProviderId): string | null {
+    const cfg = this.read();
+    const val = cfg.defaultEfforts[provider];
+    return typeof val === 'string' && val.trim() ? val.trim() : null;
+  }
+
+  setDefaultModel(provider: ProviderId, model: string | null, effort?: string | null): HubConfig {
     const cfg = this.read();
     cfg.defaultModels[provider] = model && model.trim() ? model.trim() : null;
+    if (effort !== undefined) {
+      cfg.defaultEfforts[provider] = effort && effort.trim() ? effort.trim() : null;
+    }
     fs.mkdirSync(path.dirname(this.configPath), { recursive: true });
     fs.writeFileSync(this.configPath, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
     return cfg;

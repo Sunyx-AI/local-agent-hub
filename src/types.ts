@@ -36,6 +36,7 @@ export interface AdapterRunParams {
   mode: AgentMode;
   prompt: string;
   model?: string | null;
+  effort?: string | null;
   sessionId?: string | null;
   onSessionId?: (sessionId: string) => void;
   onProgress?: (chunk: string) => void;

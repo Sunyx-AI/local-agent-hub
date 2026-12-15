@@ -133,6 +133,7 @@ server.tool(
       .describe('readonly for analysis/review; write for code edits (isolated in a git worktree)'),
     prompt: z.string().min(1).describe('Initial task prompt for the subagent'),
     model: z.string().optional().describe('Optional model override'),
+    effort: z.string().optional().describe('Optional thinking/reasoning effort override (e.g. low, medium, high, xhigh)'),
     allowInPlace: z
       .boolean()
       .optional()
@@ -242,11 +243,18 @@ server.tool(
       .nullable()
       .optional()
       .describe('Model ID to persist for this provider. Pass empty string or null to clear override and fall back to the CLI native default.'),
+    effort: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('Optional thinking/reasoning effort to persist (e.g. low, medium, high, xhigh). Pass empty string or null to clear.'),
   },
-  async ({ provider, model }) => {
+  async ({ provider, model, effort }) => {
+    const body: Record<string, unknown> = { provider, model: model ?? null };
+    if (effort !== undefined) body.effort = effort;
     const data = await callDaemon('/config/model', {
       method: 'PUT',
-      body: JSON.stringify({ provider, model: model ?? null }),
+      body: JSON.stringify(body),
     });
     return {
       content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],

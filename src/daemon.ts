@@ -229,13 +229,14 @@ function waitForAgentCompletion(agentId: string, timeoutMs: number): Promise<voi
   });
 }
 
-function startAgentTurn(agent: AgentRecord, prompt: string): void {
+function startAgentTurn(agent: AgentRecord, prompt: string, effortOverride?: string | null): void {
   const adapter = getAdapter(agent.provider);
+  const effort = effortOverride !== undefined ? effortOverride : configStore.getDefaultEffort(agent.provider);
   store.addMessage(agent.id, 'user', prompt);
   store.updateAgent(agent.id, { status: 'running', last_error: null });
   appendLiveLog(
     agent.id,
-    `🚀 启动 ${agent.provider}${agent.model ? '/' + agent.model : ''} (${agent.mode})`,
+    `🚀 启动 ${agent.provider}${agent.model ? '/' + agent.model : ''} (${agent.mode}${effort ? ', effort=' + effort : ''})`,
   );
 
   void adapter
@@ -245,6 +246,7 @@ function startAgentTurn(agent: AgentRecord, prompt: string): void {
       mode: agent.mode,
       prompt,
       model: agent.model,
+      effort,
       sessionId: agent.cli_session_id,
       onSpawn: (child) => {
         runningProcs.set(agent.id, child);
@@ -295,6 +297,7 @@ const createAgentSchema = z.object({
   title: z.string().min(1).max(80).default('Subagent'),
   provider: z.enum(['claude', 'trae-cli', 'agy', 'codex']),
   model: z.string().min(1).optional(),
+  effort: z.string().min(1).optional(),
   cwd: z.string().min(1),
   mode: z.enum(['readonly', 'write']).default('readonly'),
   prompt: z.string().min(1),
@@ -385,8 +388,10 @@ app.get('/providers', async (req) => {
         available: discovered.available,
         binaryPath: discovered.binaryPath,
         availableModels: discovered.availableModels,
+        availableEfforts: discovered.availableEfforts,
         discoveryMethod: discovered.discoveryMethod,
         configuredDefaultModel: cfg.defaultModels[a.id] ?? null,
+        configuredDefaultEffort: cfg.defaultEfforts[a.id] ?? null,
       };
     }),
   );
@@ -404,6 +409,7 @@ app.get('/config', async () => ({
 const setModelSchema = z.object({
   provider: z.enum(['claude', 'trae-cli', 'agy', 'codex']),
   model: z.string().nullable().optional(),
+  effort: z.string().nullable().optional(),
 });
 
 app.put('/config/model', async (req, reply) => {
@@ -411,7 +417,11 @@ app.put('/config/model', async (req, reply) => {
   if (!parsed.success) {
     return reply.code(400).send({ error: parsed.error.flatten() });
   }
-  const updated = configStore.setDefaultModel(parsed.data.provider, parsed.data.model ?? null);
+  const updated = configStore.setDefaultModel(
+    parsed.data.provider,
+    parsed.data.model ?? null,
+    parsed.data.effort,
+  );
   return {
     configPath: configStore.getPath(),
     ...updated,
@@ -473,7 +483,7 @@ app.post('/agents', async (req, reply) => {
     branchName,
   });
 
-  startAgentTurn(agent, input.prompt);
+  startAgentTurn(agent, input.prompt, input.effort);
 
   return reply.code(201).send({ agent });
 });

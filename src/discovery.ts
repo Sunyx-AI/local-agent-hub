@@ -9,6 +9,7 @@ export interface DiscoveredProviderInfo {
   available: boolean;
   binaryPath: string | null;
   availableModels: string[];
+  availableEfforts: string[];
   discoveryMethod: 'local-file' | 'acp-probe' | 'none';
 }
 
@@ -51,18 +52,25 @@ function uniqueStrings(items: Array<string | null | undefined>): string[] {
   return out;
 }
 
-function discoverCodexModels(): string[] {
+function discoverCodexCache(): { models: string[]; efforts: string[] } {
   const models: string[] = [];
+  const efforts: string[] = [];
   const home = os.homedir();
 
   const cachePath = path.join(home, '.codex', 'models_cache.json');
   try {
     if (fs.existsSync(cachePath)) {
       const data = JSON.parse(fs.readFileSync(cachePath, 'utf8')) as {
-        models?: Array<{ slug?: string }>;
+        models?: Array<{
+          slug?: string;
+          supported_reasoning_levels?: Array<{ effort?: string }>;
+        }>;
       };
       for (const m of data.models ?? []) {
         if (typeof m.slug === 'string') models.push(m.slug);
+        for (const lvl of m.supported_reasoning_levels ?? []) {
+          if (typeof lvl?.effort === 'string') efforts.push(lvl.effort);
+        }
       }
     }
   } catch {
@@ -80,7 +88,10 @@ function discoverCodexModels(): string[] {
     // ignore
   }
 
-  return uniqueStrings(models);
+  return {
+    models: uniqueStrings(models),
+    efforts: uniqueStrings(efforts),
+  };
 }
 
 function discoverClaudeModels(): string[] {
@@ -109,20 +120,28 @@ function discoverClaudeModels(): string[] {
   return uniqueStrings(models);
 }
 
-function extractAcpModels(result: Record<string, unknown>): string[] {
+function extractAcpCapabilities(result: Record<string, unknown>): {
+  models: string[];
+  efforts: string[];
+} {
   const models: string[] = [];
+  const efforts: string[] = [];
 
-  // 1. Prefer configOptions[id="model"].options[].value when available (clean base model IDs)
+  // 1. Read configOptions for model and thought_level
   if (Array.isArray(result.configOptions)) {
     for (const opt of result.configOptions) {
-      if (
-        opt &&
-        typeof opt === 'object' &&
-        (opt as Record<string, unknown>).id === 'model' &&
-        Array.isArray((opt as Record<string, unknown>).options)
-      ) {
-        for (const item of (opt as { options: Array<{ value?: string }> }).options) {
+      if (!opt || typeof opt !== 'object') continue;
+      const rec = opt as Record<string, unknown>;
+      if (rec.id === 'model' && Array.isArray(rec.options)) {
+        for (const item of rec.options as Array<{ value?: string }>) {
           if (typeof item?.value === 'string') models.push(item.value);
+        }
+      } else if (
+        (rec.id === 'thought_level' || rec.category === 'thought_level') &&
+        Array.isArray(rec.options)
+      ) {
+        for (const item of rec.options as Array<{ value?: string }>) {
+          if (typeof item?.value === 'string') efforts.push(item.value);
         }
       }
     }
@@ -140,24 +159,30 @@ function extractAcpModels(result: Record<string, unknown>): string[] {
     }
   }
 
-  return uniqueStrings(models);
+  return {
+    models: uniqueStrings(models),
+    efforts: uniqueStrings(efforts),
+  };
 }
 
-function probeAcpModels(command: string, args: string[]): Promise<string[]> {
+function probeAcpCapabilities(
+  command: string,
+  args: string[],
+): Promise<{ models: string[]; efforts: string[] }> {
   return new Promise((resolve) => {
     let settled = false;
     const child = spawnCli(command, args, os.homedir());
 
-    const done = (models: string[]) => {
+    const done = (caps: { models: string[]; efforts: string[] }) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       child.stdin?.end();
       void killProcessTree(child);
-      resolve(models);
+      resolve(caps);
     };
 
-    const timer = setTimeout(() => done([]), ACP_PROBE_TIMEOUT_MS);
+    const timer = setTimeout(() => done({ models: [], efforts: [] }), ACP_PROBE_TIMEOUT_MS);
 
     const onLine = createLineParser((line) => {
       try {
@@ -174,9 +199,9 @@ function probeAcpModels(command: string, args: string[]): Promise<string[]> {
           );
         } else if (msg.id === 2) {
           if (msg.result && typeof msg.result === 'object') {
-            done(extractAcpModels(msg.result as Record<string, unknown>));
+            done(extractAcpCapabilities(msg.result as Record<string, unknown>));
           } else {
-            done([]);
+            done({ models: [], efforts: [] });
           }
         }
       } catch {
@@ -185,8 +210,8 @@ function probeAcpModels(command: string, args: string[]): Promise<string[]> {
     });
 
     child.stdout?.on('data', onLine);
-    child.on('error', () => done([]));
-    child.on('close', () => done([]));
+    child.on('error', () => done({ models: [], efforts: [] }));
+    child.on('close', () => done({ models: [], efforts: [] }));
 
     child.stdin?.write(
       JSON.stringify({
@@ -212,27 +237,33 @@ async function discoverFresh(provider: ProviderId): Promise<DiscoveredProviderIn
         available: Boolean(binaryPath),
         binaryPath,
         availableModels: discoverClaudeModels(),
+        availableEfforts: [],
         discoveryMethod: 'local-file',
       };
     }
     case 'codex': {
       const cmd = process.env.CODEX_CLI_CMD || 'codex';
       const binaryPath = findBinary(cmd);
+      const codex = discoverCodexCache();
       return {
         available: Boolean(binaryPath),
         binaryPath,
-        availableModels: discoverCodexModels(),
+        availableModels: codex.models,
+        availableEfforts: codex.efforts,
         discoveryMethod: 'local-file',
       };
     }
     case 'agy': {
       const cmd = process.env.AGY_CLI_CMD || 'agy';
       const binaryPath = findBinary(cmd);
-      const availableModels = binaryPath ? await probeAcpModels(binaryPath, ['acp']) : [];
+      const caps = binaryPath
+        ? await probeAcpCapabilities(binaryPath, ['acp'])
+        : { models: [], efforts: [] };
       return {
         available: Boolean(binaryPath),
         binaryPath,
-        availableModels,
+        availableModels: caps.models,
+        availableEfforts: caps.efforts,
         discoveryMethod: binaryPath ? 'acp-probe' : 'none',
       };
     }
@@ -240,11 +271,14 @@ async function discoverFresh(provider: ProviderId): Promise<DiscoveredProviderIn
       const cmd = process.env.TRAE_CLI_CMD || 'trae-cli';
       const binaryPath = findBinary(cmd);
       const acpArgs = (process.env.TRAE_CLI_ACP_ARGS || 'acp').split(/\s+/).filter(Boolean);
-      const availableModels = binaryPath ? await probeAcpModels(binaryPath, acpArgs) : [];
+      const caps = binaryPath
+        ? await probeAcpCapabilities(binaryPath, acpArgs)
+        : { models: [], efforts: [] };
       return {
         available: Boolean(binaryPath),
         binaryPath,
-        availableModels,
+        availableModels: caps.models,
+        availableEfforts: caps.efforts,
         discoveryMethod: binaryPath ? 'acp-probe' : 'none',
       };
     }
