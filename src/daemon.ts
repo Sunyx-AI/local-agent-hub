@@ -232,21 +232,27 @@ app.post('/shutdown', async (_req, reply) => {
   });
 });
 
-app.get('/providers', async () => {
+app.get('/providers', async (req) => {
+  const query = req.query as { refresh?: string };
+  const forceRefresh = query.refresh === 'true';
   const cfg = configStore.read();
-  return {
-    configPath: configStore.getPath(),
-    providers: Object.values(ADAPTERS).map((a) => {
-      const discovered = discoverProvider(a.id);
+  const providers = await Promise.all(
+    Object.values(ADAPTERS).map(async (a) => {
+      const discovered = await discoverProvider(a.id, forceRefresh);
       return {
         id: a.id,
         description: a.description,
         available: discovered.available,
         binaryPath: discovered.binaryPath,
         availableModels: discovered.availableModels,
+        discoveryMethod: discovered.discoveryMethod,
         configuredDefaultModel: cfg.defaultModels[a.id] ?? null,
       };
     }),
+  );
+  return {
+    configPath: configStore.getPath(),
+    providers,
   };
 });
 

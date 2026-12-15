@@ -715,7 +715,10 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
     <div class="modal">
       <div class="modal-head">
         <h3>独立持久化模型配置</h3>
-        <button class="ghost sm" onclick="closeModal('models-modal')">✕</button>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button class="sm" onclick="openModelsModal(true)">重新探测模型</button>
+          <button class="ghost sm" onclick="closeModal('models-modal')">✕</button>
+        </div>
       </div>
       <div class="modal-body">
         <div style="font-size:12px; color:var(--text-dim);">
@@ -922,8 +925,8 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       }
     }
 
-    async function fetchProviders() {
-      const res = await fetch('/providers');
+    async function fetchProviders(refresh = false) {
+      const res = await fetch('/providers' + (refresh ? '?refresh=true' : ''));
       const data = await res.json();
       cachedProviders = data.providers || [];
       return data;
@@ -955,11 +958,14 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
         : '留空 = 沿用原 CLI 默认，或手动输入模型名';
     }
 
-    async function openModelsModal() {
+    async function openModelsModal(forceRefresh = false) {
       openModal('models-modal');
-      const data = await fetchProviders();
-      document.getElementById('config-path').textContent = data.configPath || '';
       const list = document.getElementById('models-list');
+      if (forceRefresh) {
+        list.innerHTML = '<div style="padding:18px; text-align:center; color:var(--text-dim); font-size:13px;">正在实时探测本机 CLI 与 ACP 可用模型...</div>';
+      }
+      const data = await fetchProviders(forceRefresh);
+      document.getElementById('config-path').textContent = data.configPath || '';
       list.innerHTML = (data.providers || []).map((p) => {
         const val = p.configuredDefaultModel || '';
         const models = p.availableModels || [];
