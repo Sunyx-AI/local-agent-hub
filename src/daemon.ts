@@ -1,7 +1,8 @@
+#!/usr/bin/env node
 import type { ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import { z } from 'zod';
 import { ADAPTERS, getAdapter } from './adapters/index.js';
@@ -10,9 +11,7 @@ import { HubStore } from './store.js';
 import type { AgentRecord } from './types.js';
 import { createIsolatedWorktree, removeIsolatedWorktree } from './worktree.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PROJECT_ROOT = path.resolve(__dirname, '..');
-const DATA_DIR = process.env.AGENT_HUB_DATA_DIR || path.join(PROJECT_ROOT, 'data');
+const DATA_DIR = process.env.AGENT_HUB_DATA_DIR || path.join(os.homedir(), '.local-agent-hub');
 const DB_PATH = path.join(DATA_DIR, 'hub.db');
 const WORKTREE_ROOT = path.join(DATA_DIR, 'worktrees');
 

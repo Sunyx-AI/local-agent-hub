@@ -1,31 +1,39 @@
 # local-agent-hub
 
 纯本机 / 纯内网的多 Agent 协同底座（零公网暴露、零外网中转）：
-- **守护进程（`daemon.ts`）**：死守 `127.0.0.1:4399`，基于 Node 24 内置 `node:sqlite` 管理状态与会话续聊。
+- **守护进程（`agent-hub-daemon`）**：死守 `127.0.0.1:4399`，基于 Node 24 内置 `node:sqlite` 管理状态与会话续聊（默认数据目录 `~/.local-agent-hub`）。
 - **统一适配器层（`src/adapters/`）**：已内置 `claude`、`trae-cli`（ACP）、`agy`、`codex` 四个适配器。
 - **硬性并发隔离（`worktree.ts`）**：`mode: "write"` 自动创建独立 `git worktree` 和分支，绝不污染主目录。
-- **极薄 MCP 桥接（`mcp-bridge.ts`）**：暴露 5 个工具给主 Agent（如 `agy`），实现多 Agent 编排。
+- **极薄 MCP 桥接（`agent-hub-mcp`）**：暴露 5 个工具给主 Agent（如 `agy`），实现多 Agent 编排。
 
-## 快速启动
+## 快速安装（任意目录克隆一次即可）
 
 ```powershell
-# 1. 编译
+# 1. 安装依赖并编译
+npm install
 npm run build
 
-# 2. 启动本地守护进程（只监听 127.0.0.1:4399）
-npm run daemon
+# 2. 注册全局命令（agent-hub-daemon / agent-hub-mcp）
+npm link
+```
+
+## 启动本地守护进程
+
+在任意终端执行：
+
+```powershell
+agent-hub-daemon
 ```
 
 ## 挂载到主 Agent（例如 `agy`）
 
-在你的主 CLI MCP 配置中加入：
+在 `~/.gemini/config/mcp_config.json`（或任意支持 MCP 的主 CLI 配置）中加入：
 
 ```json
 {
   "mcpServers": {
     "local-agent-hub": {
-      "command": "node",
-      "args": ["D:/CAE-master/agent-hub/dist/mcp-bridge.js"]
+      "command": "agent-hub-mcp"
     }
   }
 }
@@ -36,6 +44,8 @@ npm run daemon
 | 变量名 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | `AGENT_HUB_PORT` | `4399` | 本地回环端口（固定绑定 `127.0.0.1`） |
+| `AGENT_HUB_URL` | `http://127.0.0.1:4399` | MCP 桥接连接的守护进程地址 |
+| `AGENT_HUB_DATA_DIR` | `~/.local-agent-hub` | SQLite 数据库与 worktree 存放目录 |
 | `AGENT_HUB_MAX_CONCURRENCY` | `6` | 最大并发子 Agent 数 |
 | `CLAUDE_CLI_CMD` | `claude` | Claude Code CLI 路径 |
 | `TRAE_CLI_CMD` | `trae-cli` | TRAE CLI 路径 |

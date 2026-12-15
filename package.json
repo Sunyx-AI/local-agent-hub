@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "agent-hub-daemon": "dist/daemon.js",
+    "agent-hub-mcp": "dist/mcp-bridge.js"
+  },
   "scripts": {
     "build": "tsc",
     "daemon": "node dist/daemon.js",
