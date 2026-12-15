@@ -8,14 +8,16 @@ import Fastify from 'fastify';
 import { z } from 'zod';
 import { ADAPTERS, getAdapter } from './adapters/index.js';
 import { killProcessTree } from './adapters/utils.js';
+import { HubConfigStore } from './config.js';
 import { HubStore } from './store.js';
-import type { AgentRecord } from './types.js';
+import type { AgentRecord, ProviderId } from './types.js';
 import { createIsolatedWorktree, removeIsolatedWorktree } from './worktree.js';
 
 const DATA_DIR = process.env.AGENT_HUB_DATA_DIR || path.join(os.homedir(), '.local-agent-hub');
 const DB_PATH = path.join(DATA_DIR, 'hub.db');
 const PID_PATH = path.join(DATA_DIR, 'daemon.pid');
 const WORKTREE_ROOT = path.join(DATA_DIR, 'worktrees');
+const configStore = new HubConfigStore(DATA_DIR);
 
 // Security baseline: ALWAYS bind strictly to 127.0.0.1 (loopback only, never 0.0.0.0)
 const HOST = '127.0.0.1';
@@ -60,6 +62,25 @@ if (cliSubcommand === 'stop') {
     }
   }
   console.log('[local-agent-hub] Daemon is not running.');
+  process.exit(0);
+}
+
+if (cliSubcommand === 'get-models') {
+  console.log(JSON.stringify({ configPath: configStore.getPath(), ...configStore.read() }, null, 2));
+  process.exit(0);
+}
+
+if (cliSubcommand === 'set-model') {
+  const provider = process.argv[3] as ProviderId | undefined;
+  const model = process.argv[4] ?? '';
+  const validProviders: ProviderId[] = ['claude', 'trae-cli', 'agy', 'codex'];
+  if (!provider || !validProviders.includes(provider)) {
+    console.error(`Usage: agent-hub-daemon set-model <${validProviders.join('|')}> [model-name]`);
+    console.error('Omit [model-name] to clear override and follow the CLI default.');
+    process.exit(1);
+  }
+  const updated = configStore.setDefaultModel(provider, model || null);
+  console.log(JSON.stringify({ configPath: configStore.getPath(), ...updated }, null, 2));
   process.exit(0);
 }
 
@@ -205,12 +226,39 @@ app.post('/shutdown', async (_req, reply) => {
   });
 });
 
-app.get('/providers', async () => ({
-  providers: Object.values(ADAPTERS).map((a) => ({
-    id: a.id,
-    description: a.description,
-  })),
+app.get('/providers', async () => {
+  const cfg = configStore.read();
+  return {
+    configPath: configStore.getPath(),
+    providers: Object.values(ADAPTERS).map((a) => ({
+      id: a.id,
+      description: a.description,
+      configuredDefaultModel: cfg.defaultModels[a.id] ?? null,
+    })),
+  };
+});
+
+app.get('/config', async () => ({
+  configPath: configStore.getPath(),
+  ...configStore.read(),
 }));
+
+const setModelSchema = z.object({
+  provider: z.enum(['claude', 'trae-cli', 'agy', 'codex']),
+  model: z.string().nullable().optional(),
+});
+
+app.put('/config/model', async (req, reply) => {
+  const parsed = setModelSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return reply.code(400).send({ error: parsed.error.flatten() });
+  }
+  const updated = configStore.setDefaultModel(parsed.data.provider, parsed.data.model ?? null);
+  return {
+    configPath: configStore.getPath(),
+    ...updated,
+  };
+});
 
 app.get('/agents', async () => ({
   agents: store.listAgents(),
@@ -246,11 +294,13 @@ app.post('/agents', async (req, reply) => {
     }
   }
 
+  const resolvedModel = input.model ?? configStore.getDefaultModel(input.provider);
+
   const agent = store.createAgent({
     id: agentId,
     title: input.title,
     provider: input.provider,
-    model: input.model ?? null,
+    model: resolvedModel,
     mode: input.mode,
     originalCwd: path.resolve(input.cwd),
     effectiveCwd,

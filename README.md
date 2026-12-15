@@ -34,6 +34,22 @@ agent-hub-daemon stop
 agent-hub-daemon
 ```
 
+## 独立持久化模型配置（与各 CLI 原生配置互不干扰）
+
+所有通过 `local-agent-hub` 设置的默认模型均独立保存在 `~/.local-agent-hub/config.json`，**绝不会修改 `~/.claude/settings.json` 或其他 CLI 自己的配置**，且**热生效、无需重启守护进程**。
+
+- **在对话中直接通过 MCP 修改**：
+  - `set_provider_model(provider, model)`（如把 `claude` 设为 `deepseek-v4-flash`；传空字符串则清空覆盖，恢复跟随原生 CLI 默认）
+  - `get_provider_models()`（查看各 provider 当前持久化配置）
+- **或通过命令行修改**：
+  ```powershell
+  agent-hub-daemon set-model claude deepseek-v4-flash
+  agent-hub-daemon get-models
+  # 清空覆盖，恢复跟随原生 CLI 默认：
+  agent-hub-daemon set-model claude
+  ```
+- **生效优先级**：单次 `create_agent(..., model)` > `~/.local-agent-hub/config.json` > 各 CLI 自身默认配置。
+
 ## 挂载到主 Agent（例如 `agy`）
 
 在 `~/.gemini/config/mcp_config.json`（或任意支持 MCP 的主 CLI 配置）中加入：

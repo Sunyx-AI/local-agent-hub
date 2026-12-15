@@ -27,11 +27,30 @@ export const traeAdapter: ProviderAdapter = {
 
       let initReqId = 0;
       let sessionReqId = 0;
+      let setModelReqId = 0;
       let promptReqId = 0;
       let sessionId: string | null = params.sessionId ?? null;
       const chunks: string[] = [];
       let stderrText = '';
       let settled = false;
+
+      const sendPrompt = () => {
+        promptReqId = sendRpc('session/prompt', {
+          sessionId,
+          prompt: [{ type: 'text', text: params.prompt }],
+        });
+      };
+
+      const maybeSetModelThenPrompt = () => {
+        if (params.model && sessionId) {
+          setModelReqId = sendRpc('session/set_model', {
+            sessionId,
+            modelId: params.model,
+          });
+        } else {
+          sendPrompt();
+        }
+      };
 
       const finish = (err?: Error) => {
         if (settled) return;
@@ -68,6 +87,11 @@ export const traeAdapter: ProviderAdapter = {
           // Handle JSON-RPC responses
           if (typeof msg.id === 'number') {
             if (msg.error) {
+              // If session/set_model is unsupported by a specific ACP version, continue with default model
+              if (msg.id === setModelReqId) {
+                sendPrompt();
+                return;
+              }
               finish(new Error(`trae-cli ACP error: ${JSON.stringify(msg.error)}`));
               return;
             }
@@ -75,10 +99,7 @@ export const traeAdapter: ProviderAdapter = {
 
             if (msg.id === initReqId) {
               if (sessionId) {
-                promptReqId = sendRpc('session/prompt', {
-                  sessionId,
-                  prompt: [{ type: 'text', text: params.prompt }],
-                });
+                maybeSetModelThenPrompt();
               } else {
                 sessionReqId = sendRpc('session/new', {
                   cwd: params.cwd,
@@ -90,10 +111,9 @@ export const traeAdapter: ProviderAdapter = {
                 sessionId = result.sessionId;
                 params.onSessionId?.(sessionId);
               }
-              promptReqId = sendRpc('session/prompt', {
-                sessionId,
-                prompt: [{ type: 'text', text: params.prompt }],
-              });
+              maybeSetModelThenPrompt();
+            } else if (msg.id === setModelReqId) {
+              sendPrompt();
             } else if (msg.id === promptReqId) {
               finish();
             }

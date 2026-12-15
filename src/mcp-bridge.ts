@@ -192,5 +192,39 @@ server.tool(
   },
 );
 
+server.tool(
+  'get_provider_models',
+  'Inspect the persistent default model overrides configured in local-agent-hub (~/.local-agent-hub/config.json). This is completely isolated from each CLI native config (e.g. ~/.claude/settings.json).',
+  {},
+  async () => {
+    const data = await callDaemon('/providers');
+    return {
+      content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+    };
+  },
+);
+
+server.tool(
+  'set_provider_model',
+  'Persistently set or clear the default model used by local-agent-hub for a specific provider. Stored in ~/.local-agent-hub/config.json so it never modifies or interferes with native CLI configs like Claude Code. Takes effect immediately without restart.',
+  {
+    provider: z.enum(['claude', 'trae-cli', 'agy', 'codex']).describe('Provider to configure'),
+    model: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('Model ID to persist for this provider. Pass empty string or null to clear override and fall back to the CLI native default.'),
+  },
+  async ({ provider, model }) => {
+    const data = await callDaemon('/config/model', {
+      method: 'PUT',
+      body: JSON.stringify({ provider, model: model ?? null }),
+    });
+    return {
+      content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+    };
+  },
+);
+
 const transport = new StdioServerTransport();
 await server.connect(transport);
