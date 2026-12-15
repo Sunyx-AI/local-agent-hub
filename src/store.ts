@@ -38,6 +38,7 @@ export class HubStore {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         agent_id TEXT NOT NULL,
         role TEXT NOT NULL,
+        sender TEXT,
         content TEXT NOT NULL,
         created_at TEXT NOT NULL,
         FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE
@@ -51,6 +52,13 @@ export class HubStore {
         FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE
       );
     `);
+
+    // Smooth migration for existing databases created before the sender column existed
+    try {
+      this.db.exec('ALTER TABLE messages ADD COLUMN sender TEXT;');
+    } catch {
+      // Column already exists
+    }
   }
 
   createAgent(input: {
@@ -132,10 +140,15 @@ export class HubStore {
     this.db.prepare('DELETE FROM agents WHERE id = ?').run(id);
   }
 
-  addMessage(agentId: string, role: 'user' | 'assistant' | 'system', content: string): void {
+  addMessage(
+    agentId: string,
+    role: 'user' | 'assistant' | 'system',
+    content: string,
+    sender?: string | null,
+  ): void {
     this.db
-      .prepare('INSERT INTO messages (agent_id, role, content, created_at) VALUES (?, ?, ?, ?)')
-      .run(agentId, role, content, new Date().toISOString());
+      .prepare('INSERT INTO messages (agent_id, role, sender, content, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(agentId, role, sender ?? null, content, new Date().toISOString());
   }
 
   getMessages(agentId: string, limit = 50): MessageRecord[] {

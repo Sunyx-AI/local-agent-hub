@@ -26,6 +26,7 @@ export interface MessageRecord {
   id: number;
   agent_id: string;
   role: 'user' | 'assistant' | 'system';
+  sender: string | null;
   content: string;
   created_at: string;
 }

@@ -134,6 +134,7 @@ server.tool(
     prompt: z.string().min(1).describe('Initial task prompt for the subagent'),
     model: z.string().optional().describe('Optional model override'),
     effort: z.string().optional().describe('Optional thinking/reasoning effort override (e.g. low, medium, high, xhigh)'),
+    sender: z.string().optional().describe('Optional caller/leader name shown in dashboard (e.g. "Antigravity Leader")'),
     allowInPlace: z
       .boolean()
       .optional()
@@ -142,7 +143,7 @@ server.tool(
   async (args) => {
     const data = await callDaemon('/agents', {
       method: 'POST',
-      body: JSON.stringify(args),
+      body: JSON.stringify({ ...args, sender: args.sender || '主 Agent (MCP)' }),
     });
     return {
       content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
@@ -156,11 +157,12 @@ server.tool(
   {
     agentId: z.string().min(1).describe('The agent ID returned by create_agent'),
     prompt: z.string().min(1).describe('Follow-up instruction or review feedback'),
+    sender: z.string().optional().describe('Optional caller/leader name shown in dashboard'),
   },
-  async ({ agentId, prompt }) => {
+  async ({ agentId, prompt, sender }) => {
     const data = await callDaemon(`/agents/${encodeURIComponent(agentId)}/prompt`, {
       method: 'POST',
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify({ prompt, sender: sender || '主 Agent (MCP)' }),
     });
     return {
       content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],

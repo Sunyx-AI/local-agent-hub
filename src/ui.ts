@@ -347,13 +347,67 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
     }
     .detail-actions { display: flex; gap: 8px; flex-shrink: 0; }
 
+    .stream-wrap {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      position: relative;
+      overflow: hidden;
+    }
+    .turn-minimap {
+      width: 26px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 12px 0;
+      border-right: 1px solid rgba(255, 255, 255, 0.04);
+      background: rgba(15, 17, 25, 0.25);
+    }
+    .minimap-tick {
+      width: 10px;
+      height: 3px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.22);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .minimap-tick:hover, .minimap-tick.active {
+      width: 16px;
+      background: var(--accent);
+    }
     .chat-stream {
       flex: 1;
+      min-width: 0;
       overflow-y: auto;
       padding: 20px 24px;
       display: flex;
       flex-direction: column;
       gap: 14px;
+      scroll-behavior: smooth;
+    }
+    .sender-tag {
+      font-size: 11px;
+      color: var(--text-faint);
+      font-family: var(--mono);
+      margin-bottom: -8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .sender-tag.right { align-self: flex-end; }
+    .sender-tag.left { align-self: flex-start; }
+    .turn-footer {
+      align-self: flex-start;
+      font-size: 11px;
+      color: var(--text-faint);
+      font-family: var(--mono);
+      margin-top: -6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
     }
     .bubble {
       max-width: 86%;
@@ -746,7 +800,10 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
           </div>
           <div id="detail-actions" class="detail-actions"></div>
         </div>
-        <div id="chat-stream" class="chat-stream"></div>
+        <div class="stream-wrap">
+          <div id="turn-minimap" class="turn-minimap" title="点击快速跳转到对应轮次"></div>
+          <div id="chat-stream" class="chat-stream"></div>
+        </div>
         <div class="composer" id="composer">
           <div class="composer-box">
             <textarea id="followup-input" rows="2" placeholder="输入追问或返工意见，延续当前 Session 上下文... (Ctrl + Enter 发送)" onkeydown="handleComposerKey(event)"></textarea>
@@ -1203,7 +1260,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
         showToast('请填写工作目录和 Prompt');
         return;
       }
-      const body = { title, provider, mode, cwd, prompt };
+      const body = { title, provider, mode, cwd, prompt, sender: '看板用户' };
       if (model) body.model = model;
       if (effort) body.effort = effort;
       const res = await apiFetch('/agents', {
@@ -1283,6 +1340,39 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       await loadAgentDetail(id);
     }
 
+    function summarizeTurnActions(turnLogs) {
+      let reads = 0, searches = 0, cmds = 0, edits = 0, tools = 0;
+      for (const l of turnLogs) {
+        const t = l.text || '';
+        if (t.startsWith('📖')) reads++;
+        else if (t.startsWith('🔍')) searches++;
+        else if (t.startsWith('▶') || t.startsWith('🌿')) cmds++;
+        else if (t.startsWith('✎')) edits++;
+        else if (t.startsWith('🔧')) tools++;
+      }
+      const parts = [];
+      if (reads) parts.push('读取了 ' + reads + ' 次文件');
+      if (searches) parts.push('搜索了 ' + searches + ' 次');
+      if (edits) parts.push('修改了 ' + edits + ' 次文件');
+      if (cmds) parts.push('运行了 ' + cmds + ' 个命令');
+      if (tools) parts.push('调用了 ' + tools + ' 个工具');
+      return parts.length > 0 ? parts.join(' · ') : '执行了 ' + turnLogs.length + ' 步';
+    }
+
+    function formatDuration(startIso, endIso) {
+      const s = new Date(startIso || 0).getTime();
+      const e = new Date(endIso || 0).getTime();
+      if (!s || !e || e < s) return '';
+      const sec = Math.max(1, Math.round((e - s) / 1000));
+      if (sec < 60) return sec + 's';
+      return Math.floor(sec / 60) + 'm ' + (sec % 60) + 's';
+    }
+
+    function jumpToTurn(msgId) {
+      const el = document.getElementById('msg-' + msgId);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
     async function loadAgentDetail(id) {
       const res = await apiFetch('/agents/' + encodeURIComponent(id));
       if (!res.ok) return;
@@ -1332,14 +1422,48 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
 
       const lastUserIdx = userIndices.length > 0 ? userIndices[userIndices.length - 1] : -1;
       const htmlParts = [];
+      const minimapParts = [];
+      let turnNo = 0;
+
       for (let i = 0; i < msgs.length; i++) {
         const m = msgs[i];
+        if (m.role === 'user') {
+          turnNo++;
+          const senderName = m.sender || '主 Agent';
+          const shortPrompt = String(m.content || '').replace(/\s+/g, ' ').slice(0, 40);
+          minimapParts.push(
+            '<div class="minimap-tick' + (i === lastUserIdx ? ' active' : '') + '" onclick="jumpToTurn(' + m.id + ')" title="第 ' + turnNo + ' 轮 · ' + escapeHtml(senderName) + ': ' + escapeHtml(shortPrompt) + '"></div>'
+          );
+          htmlParts.push(
+            '<div id="msg-' + m.id + '" class="sender-tag right">↗ 由 ' + escapeHtml(senderName) + ' 发送 · ' + formatTime(m.created_at) + '</div>'
+          );
+        } else if (m.role === 'assistant') {
+          const responder = m.sender || (agent.provider + (agent.model ? '/' + agent.model : ''));
+          htmlParts.push(
+            '<div class="sender-tag left">✦ ' + escapeHtml(responder) + ' 回复 · ' + formatTime(m.created_at) + '</div>'
+          );
+        }
+
         htmlParts.push(
           '<div class="bubble ' + escapeHtml(m.role) + '">' +
-            '<div class="bubble-head"><span>' + escapeHtml(m.role.toUpperCase()) + '</span><span>' + formatTime(m.created_at) + '</span></div>' +
             (m.role === 'system' ? escapeHtml(m.content) : renderMarkdown(m.content)) +
           '</div>'
         );
+
+        if (m.role === 'assistant' && i > 0) {
+          // Find preceding user message for elapsed duration
+          let prevUser = null;
+          for (let j = i - 1; j >= 0; j--) {
+            if (msgs[j].role === 'user') { prevUser = msgs[j]; break; }
+          }
+          if (prevUser) {
+            const dur = formatDuration(prevUser.created_at, m.created_at);
+            if (dur) {
+              htmlParts.push('<div class="turn-footer"><span>⏱ 工作了 ' + escapeHtml(dur) + '</span></div>');
+            }
+          }
+        }
+
         if (m.role === 'user') {
           const turnLogs = logsByUserIdx[i] || [];
           if (turnLogs.length > 0) {
@@ -1347,10 +1471,14 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
             const turnKey = agent.id + '_' + m.id;
             const userPref = liveCollapsedByAgent[turnKey];
             const collapsed = userPref !== undefined ? userPref : !isActiveTurn;
+            const summary = summarizeTurnActions(turnLogs);
+            const dur = isActiveTurn
+              ? formatDuration(turnLogs[0].ts, new Date().toISOString())
+              : formatDuration(turnLogs[0].ts, turnLogs[turnLogs.length - 1].ts);
             htmlParts.push(
               '<div id="turn-act-' + escapeHtml(turnKey) + '" class="turn-activity' + (isActiveTurn ? ' running' : '') + (collapsed ? ' collapsed' : '') + '">' +
                 '<div class="turn-activity-head" onclick="toggleTurnActivity(\\'' + escapeHtml(turnKey) + '\\')">' +
-                  '<span style="display:flex; align-items:center; gap:7px;"><span class="dot' + (isActiveTurn ? ' ok' : '') + '"></span>' + (isActiveTurn ? '实时执行动态 · 进行中' : '本轮执行过程') + '</span>' +
+                  '<span style="display:flex; align-items:center; gap:7px;"><span class="dot' + (isActiveTurn ? ' ok' : '') + '"></span>' + (isActiveTurn ? '正在执行 · ' : '🔧 ') + escapeHtml(summary) + (dur ? ' · ' + escapeHtml(dur) : '') + '</span>' +
                   '<span class="turn-act-count" data-n="' + turnLogs.length + '" style="color:var(--text-faint);">' + turnLogs.length + ' 步 · ' + (collapsed ? '点击展开' : '点击收起') + '</span>' +
                 '</div>' +
                 '<div class="turn-activity-body">' +
@@ -1363,6 +1491,10 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
           }
         }
       }
+
+      const minimapEl = document.getElementById('turn-minimap');
+      minimapEl.innerHTML = minimapParts.join('');
+      minimapEl.style.display = minimapParts.length > 1 ? 'flex' : 'none';
 
       stream.innerHTML = htmlParts.join('') || '<div style="color:var(--text-faint); font-size:13px;">等待输出...</div>';
       if (nearBottom) stream.scrollTop = stream.scrollHeight;
@@ -1385,7 +1517,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       const res = await apiFetch('/agents/' + encodeURIComponent(selectedAgentId) + '/prompt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt }),
+        body: JSON.stringify({ prompt, sender: '看板用户' }),
       });
       if (res.ok) {
         input.value = '';

@@ -229,14 +229,20 @@ function waitForAgentCompletion(agentId: string, timeoutMs: number): Promise<voi
   });
 }
 
-function startAgentTurn(agent: AgentRecord, prompt: string, effortOverride?: string | null): void {
+function startAgentTurn(
+  agent: AgentRecord,
+  prompt: string,
+  effortOverride?: string | null,
+  sender?: string | null,
+): void {
   const adapter = getAdapter(agent.provider);
   const effort = effortOverride !== undefined ? effortOverride : configStore.getDefaultEffort(agent.provider);
-  store.addMessage(agent.id, 'user', prompt);
+  const assistantLabel = `${agent.provider}${agent.model ? '/' + agent.model : ''}`;
+  store.addMessage(agent.id, 'user', prompt, sender ?? '主 Agent');
   store.updateAgent(agent.id, { status: 'running', last_error: null });
   appendLiveLog(
     agent.id,
-    `🚀 启动 ${agent.provider}${agent.model ? '/' + agent.model : ''} (${agent.mode}${effort ? ', effort=' + effort : ''})`,
+    `🚀 启动 ${assistantLabel} (${agent.mode}${effort ? ', effort=' + effort : ''})`,
   );
 
   void adapter
@@ -266,7 +272,7 @@ function startAgentTurn(agent: AgentRecord, prompt: string, effortOverride?: str
         return;
       }
       if (result.output) {
-        store.addMessage(agent.id, 'assistant', result.output);
+        store.addMessage(agent.id, 'assistant', result.output, assistantLabel);
       }
       store.updateAgent(agent.id, {
         status: 'done',
@@ -301,11 +307,13 @@ const createAgentSchema = z.object({
   cwd: z.string().min(1),
   mode: z.enum(['readonly', 'write']).default('readonly'),
   prompt: z.string().min(1),
+  sender: z.string().min(1).max(80).optional(),
   allowInPlace: z.boolean().default(false),
 });
 
 const sendPromptSchema = z.object({
   prompt: z.string().min(1),
+  sender: z.string().min(1).max(80).optional(),
 });
 
 const app = Fastify({ logger: false });
@@ -483,7 +491,7 @@ app.post('/agents', async (req, reply) => {
     branchName,
   });
 
-  startAgentTurn(agent, input.prompt, input.effort);
+  startAgentTurn(agent, input.prompt, input.effort, input.sender);
 
   return reply.code(201).send({ agent });
 });
@@ -526,7 +534,7 @@ app.post('/agents/:id/prompt', async (req, reply) => {
     return reply.code(429).send({ error: `Max concurrency (${MAX_CONCURRENCY}) reached.` });
   }
 
-  startAgentTurn(agent, parsed.data.prompt);
+  startAgentTurn(agent, parsed.data.prompt, undefined, parsed.data.sender);
   return { agent: store.getAgent(id) };
 });
 
