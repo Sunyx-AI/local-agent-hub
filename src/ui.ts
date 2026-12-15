@@ -314,6 +314,8 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       display: flex;
       flex-direction: column;
       min-height: 0;
+      min-width: 0;
+      overflow: hidden;
       background: transparent;
     }
     .detail-header {
@@ -366,7 +368,6 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       align-self: flex-end;
       background: linear-gradient(135deg, rgba(108, 140, 255, 0.18), rgba(139, 92, 246, 0.14));
       border-color: rgba(108, 140, 255, 0.35);
-      white-space: pre-wrap;
     }
     .bubble.assistant {
       align-self: flex-start;
@@ -481,7 +482,8 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       flex-direction: column;
       gap: 4px;
     }
-    .live-line { display: flex; gap: 8px; }
+    .live-line { display: flex; gap: 8px; min-width: 0; }
+    .live-line span:last-child { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
     .live-ts { color: var(--text-faint); flex-shrink: 0; }
 
     .composer {
@@ -817,7 +819,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
         </div>
         <div class="field">
           <label>工作目录（绝对路径）</label>
-          <input id="new-cwd" type="text" value="D:\\CAE-master" />
+          <input id="new-cwd" type="text" placeholder="例如 /Users/you/project 或 D:\\my-project" />
         </div>
         <div class="field">
           <label>初始 Prompt</label>
@@ -1306,7 +1308,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       stream.innerHTML = (messages || []).map((m) =>
         '<div class="bubble ' + escapeHtml(m.role) + '">' +
           '<div class="bubble-head"><span>' + escapeHtml(m.role.toUpperCase()) + '</span><span>' + formatTime(m.created_at) + '</span></div>' +
-          (m.role === 'assistant' ? renderMarkdown(m.content) : escapeHtml(m.content)) +
+          (m.role === 'system' ? escapeHtml(m.content) : renderMarkdown(m.content)) +
         '</div>'
       ).join('') || '<div style="color:var(--text-faint); font-size:13px;">等待输出...</div>';
       if (nearBottom) stream.scrollTop = stream.scrollHeight;
