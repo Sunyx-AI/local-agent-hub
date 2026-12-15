@@ -13,13 +13,13 @@ const DAEMON_URL = process.env.AGENT_HUB_URL || 'http://127.0.0.1:4399';
 const DATA_DIR = process.env.AGENT_HUB_DATA_DIR || path.join(os.homedir(), '.local-agent-hub');
 const TOKEN_PATH = path.join(DATA_DIR, 'auth.token');
 
-// Enforce loopback-only target URL by default to prevent accidental external leakage
+// Strictly enforce local loopback HTTP only (no remote escape hatch)
 function assertSafeDaemonUrl(rawUrl: string): URL {
   const parsed = new URL(rawUrl);
   const loopbackHosts = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
-  if (!loopbackHosts.has(parsed.hostname.toLowerCase()) && process.env.AGENT_HUB_ALLOW_REMOTE !== 'true') {
+  if (parsed.protocol !== 'http:' || !loopbackHosts.has(parsed.hostname.toLowerCase())) {
     throw new Error(
-      `Refusing non-loopback AGENT_HUB_URL (${rawUrl}). Only 127.0.0.1/localhost is allowed unless AGENT_HUB_ALLOW_REMOTE=true.`,
+      `Refusing non-loopback AGENT_HUB_URL (${rawUrl}). Only http://127.0.0.1 or http://localhost is permitted.`,
     );
   }
   return parsed;
