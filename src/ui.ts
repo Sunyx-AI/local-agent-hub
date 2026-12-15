@@ -501,51 +501,66 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       font-family: var(--mono);
     }
     .turn-activity {
-      align-self: flex-start;
-      width: min(86%, 760px);
-      background: #0b0d14;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      overflow: hidden;
-    }
-    .turn-activity.running {
-      border-color: rgba(108, 140, 255, 0.42);
+      align-self: stretch;
+      width: 100%;
+      background: transparent;
+      border: none;
     }
     .turn-activity-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 7px 12px;
+      gap: 12px;
+      padding: 8px 12px;
+      border-radius: 8px;
       background: rgba(255, 255, 255, 0.03);
-      border-bottom: 1px solid var(--border);
-      font-size: 11.5px;
-      font-weight: 600;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      font-size: 12.5px;
+      font-weight: 500;
       color: var(--text-dim);
-      font-family: var(--mono);
       cursor: pointer;
       user-select: none;
+      transition: background 0.15s, border-color 0.15s;
     }
     .turn-activity.running .turn-activity-head {
-      background: rgba(108, 140, 255, 0.10);
-      color: #93b4ff;
+      background: rgba(108, 140, 255, 0.08);
+      border-color: rgba(108, 140, 255, 0.25);
+      color: #c7d7ff;
     }
-    .turn-activity-head:hover { background: rgba(108, 140, 255, 0.14); }
+    .turn-activity-head:hover {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: var(--border-strong);
+    }
+    .turn-chevron {
+      display: inline-block;
+      transition: transform 0.15s ease;
+      font-size: 14px;
+      line-height: 1;
+      color: var(--text-faint);
+    }
+    .turn-activity:not(.collapsed) .turn-chevron {
+      transform: rotate(90deg);
+    }
     .turn-activity.collapsed .turn-activity-body { display: none; }
-    .turn-activity.collapsed .turn-activity-head { border-bottom: none; }
     .turn-activity-body {
-      max-height: 220px;
-      overflow-y: auto;
-      padding: 8px 12px;
-      font-family: var(--mono);
-      font-size: 12px;
+      margin: 6px 0 2px 14px;
+      padding: 4px 0 4px 16px;
+      border-left: 1px solid rgba(255, 255, 255, 0.10);
+      font-size: 12.5px;
       color: var(--text-dim);
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 7px;
     }
-    .live-line { display: flex; gap: 8px; min-width: 0; }
+    .live-line {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      min-width: 0;
+      line-height: 1.5;
+    }
     .live-line span:last-child { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
-    .live-ts { color: var(--text-faint); flex-shrink: 0; }
+    .live-ts { color: var(--text-faint); font-family: var(--mono); font-size: 11px; flex-shrink: 0; }
 
     .composer {
       padding: 14px 24px 18px;
@@ -937,6 +952,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
     let cachedProviders = [];
     let selectedAgentId = null;
     let currentFilter = 'all';
+    let lastStreamSignature = '';
     const liveCollapsedByAgent = (() => {
       try { return JSON.parse(localStorage.getItem(COLLAPSED_STORAGE_KEY) || '{}') || {}; }
       catch { return {}; }
@@ -967,10 +983,6 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       liveCollapsedByAgent[turnKey] = nowCollapsed;
       try { localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify(liveCollapsedByAgent)); } catch {}
       el.classList.toggle('collapsed', nowCollapsed);
-      const countEl = el.querySelector('.turn-act-count');
-      if (countEl && countEl.dataset.n) {
-        countEl.textContent = countEl.dataset.n + ' 步 · ' + (nowCollapsed ? '点击展开' : '点击收起');
-      }
     }
 
     function showToast(msg) {
@@ -1336,6 +1348,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
 
     async function selectAgent(id) {
       selectedAgentId = id;
+      lastStreamSignature = '';
       renderAgentList();
       await loadAgentDetail(id);
     }
@@ -1398,9 +1411,20 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       document.getElementById('detail-actions').innerHTML = btns.join('');
 
       const stream = document.getElementById('chat-stream');
-      const nearBottom = stream.scrollHeight - stream.scrollTop - stream.clientHeight < 60;
       const msgs = messages || [];
       const logs = liveLogs || [];
+      const lastMsgId = msgs.length > 0 ? msgs[msgs.length - 1].id : 0;
+      const lastLogTs = logs.length > 0 ? logs[logs.length - 1].ts : '';
+      const sig = agent.id + '|' + agent.status + '|' + msgs.length + '|' + lastMsgId + '|' + logs.length + '|' + lastLogTs;
+
+      document.getElementById('composer').style.display = agent.status === 'running' ? 'none' : 'block';
+      if (sig === lastStreamSignature && agent.status !== 'running') {
+        return;
+      }
+
+      const prevScrollTop = stream.scrollTop;
+      const nearBottom = stream.scrollHeight - stream.scrollTop - stream.clientHeight < 60;
+      lastStreamSignature = sig;
 
       // Map each activity log to the user turn it belongs to based on timestamp
       const userIndices = [];
@@ -1470,7 +1494,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
             const isActiveTurn = agent.status === 'running' && i === lastUserIdx;
             const turnKey = agent.id + '_' + m.id;
             const userPref = liveCollapsedByAgent[turnKey];
-            const collapsed = userPref !== undefined ? userPref : !isActiveTurn;
+            const collapsed = userPref !== undefined ? userPref : true;
             const summary = summarizeTurnActions(turnLogs);
             const dur = isActiveTurn
               ? formatDuration(turnLogs[0].ts, new Date().toISOString())
@@ -1478,8 +1502,15 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
             htmlParts.push(
               '<div id="turn-act-' + escapeHtml(turnKey) + '" class="turn-activity' + (isActiveTurn ? ' running' : '') + (collapsed ? ' collapsed' : '') + '">' +
                 '<div class="turn-activity-head" onclick="toggleTurnActivity(\\'' + escapeHtml(turnKey) + '\\')">' +
-                  '<span style="display:flex; align-items:center; gap:7px;"><span class="dot' + (isActiveTurn ? ' ok' : '') + '"></span>' + (isActiveTurn ? '正在执行 · ' : '🔧 ') + escapeHtml(summary) + (dur ? ' · ' + escapeHtml(dur) : '') + '</span>' +
-                  '<span class="turn-act-count" data-n="' + turnLogs.length + '" style="color:var(--text-faint);">' + turnLogs.length + ' 步 · ' + (collapsed ? '点击展开' : '点击收起') + '</span>' +
+                  '<span style="display:flex; align-items:center; gap:8px; min-width:0;">' +
+                    '<span class="dot' + (isActiveTurn ? ' ok' : '') + '"></span>' +
+                    '<span>' + (isActiveTurn ? '正在执行 · ' : '') + escapeHtml(summary) + '</span>' +
+                    (dur ? '<span style="color:var(--text-faint); font-family:var(--mono); font-size:11.5px;">' + escapeHtml(dur) + '</span>' : '') +
+                  '</span>' +
+                  '<span style="display:flex; align-items:center; gap:8px; flex-shrink:0;">' +
+                    '<span style="color:var(--text-faint); font-family:var(--mono); font-size:11px;">' + turnLogs.length + ' 步</span>' +
+                    '<span class="turn-chevron">›</span>' +
+                  '</span>' +
                 '</div>' +
                 '<div class="turn-activity-body">' +
                   turnLogs.map((l) =>
@@ -1497,9 +1528,11 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       minimapEl.style.display = minimapParts.length > 1 ? 'flex' : 'none';
 
       stream.innerHTML = htmlParts.join('') || '<div style="color:var(--text-faint); font-size:13px;">等待输出...</div>';
-      if (nearBottom) stream.scrollTop = stream.scrollHeight;
-
-      document.getElementById('composer').style.display = agent.status === 'running' ? 'none' : 'block';
+      if (nearBottom) {
+        stream.scrollTop = stream.scrollHeight;
+      } else {
+        stream.scrollTop = prevScrollTop;
+      }
     }
 
     function handleComposerKey(e) {
