@@ -446,33 +446,40 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       color: var(--text-faint);
       font-family: var(--mono);
     }
-    .live-panel {
-      margin: 0 24px 12px;
+    .turn-activity {
+      align-self: flex-start;
+      width: min(86%, 760px);
       background: #0b0d14;
-      border: 1px solid rgba(108, 140, 255, 0.35);
+      border: 1px solid var(--border);
       border-radius: 10px;
       overflow: hidden;
-      display: none;
     }
-    .live-panel-head {
+    .turn-activity.running {
+      border-color: rgba(108, 140, 255, 0.42);
+    }
+    .turn-activity-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       padding: 7px 12px;
-      background: rgba(108, 140, 255, 0.10);
+      background: rgba(255, 255, 255, 0.03);
       border-bottom: 1px solid var(--border);
       font-size: 11.5px;
       font-weight: 600;
-      color: #93b4ff;
+      color: var(--text-dim);
       font-family: var(--mono);
       cursor: pointer;
       user-select: none;
     }
-    .live-panel-head:hover { background: rgba(108, 140, 255, 0.16); }
-    .live-panel.collapsed .live-panel-body { display: none; }
-    .live-panel.collapsed .live-panel-head { border-bottom: none; }
-    .live-panel-body {
-      max-height: 150px;
+    .turn-activity.running .turn-activity-head {
+      background: rgba(108, 140, 255, 0.10);
+      color: #93b4ff;
+    }
+    .turn-activity-head:hover { background: rgba(108, 140, 255, 0.14); }
+    .turn-activity.collapsed .turn-activity-body { display: none; }
+    .turn-activity.collapsed .turn-activity-head { border-bottom: none; }
+    .turn-activity-body {
+      max-height: 220px;
       overflow-y: auto;
       padding: 8px 12px;
       font-family: var(--mono);
@@ -740,13 +747,6 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
           <div id="detail-actions" class="detail-actions"></div>
         </div>
         <div id="chat-stream" class="chat-stream"></div>
-        <div id="live-panel" class="live-panel">
-          <div class="live-panel-head" onclick="toggleLivePanel()">
-            <span style="display:flex; align-items:center; gap:7px;"><span id="live-dot" class="dot ok"></span><span id="live-label">执行过程日志 · Activity</span></span>
-            <span id="live-count" style="color:var(--text-faint);"></span>
-          </div>
-          <div id="live-panel-body" class="live-panel-body"></div>
-        </div>
         <div class="composer" id="composer">
           <div class="composer-box">
             <textarea id="followup-input" rows="2" placeholder="输入追问或返工意见，延续当前 Session 上下文... (Ctrl + Enter 发送)" onkeydown="handleComposerKey(event)"></textarea>
@@ -903,13 +903,17 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       return res;
     }
 
-    function toggleLivePanel() {
-      if (!selectedAgentId) return;
-      const panel = document.getElementById('live-panel');
-      const nowCollapsed = !panel.classList.contains('collapsed');
-      liveCollapsedByAgent[selectedAgentId] = nowCollapsed;
+    function toggleTurnActivity(turnKey) {
+      const el = document.getElementById('turn-act-' + turnKey);
+      if (!el) return;
+      const nowCollapsed = !el.classList.contains('collapsed');
+      liveCollapsedByAgent[turnKey] = nowCollapsed;
       try { localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify(liveCollapsedByAgent)); } catch {}
-      panel.classList.toggle('collapsed', nowCollapsed);
+      el.classList.toggle('collapsed', nowCollapsed);
+      const countEl = el.querySelector('.turn-act-count');
+      if (countEl && countEl.dataset.n) {
+        countEl.textContent = countEl.dataset.n + ' 步 · ' + (nowCollapsed ? '点击展开' : '点击收起');
+      }
     }
 
     function showToast(msg) {
@@ -1305,36 +1309,63 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
 
       const stream = document.getElementById('chat-stream');
       const nearBottom = stream.scrollHeight - stream.scrollTop - stream.clientHeight < 60;
-      stream.innerHTML = (messages || []).map((m) =>
-        '<div class="bubble ' + escapeHtml(m.role) + '">' +
-          '<div class="bubble-head"><span>' + escapeHtml(m.role.toUpperCase()) + '</span><span>' + formatTime(m.created_at) + '</span></div>' +
-          (m.role === 'system' ? escapeHtml(m.content) : renderMarkdown(m.content)) +
-        '</div>'
-      ).join('') || '<div style="color:var(--text-faint); font-size:13px;">等待输出...</div>';
-      if (nearBottom) stream.scrollTop = stream.scrollHeight;
-
-      const livePanel = document.getElementById('live-panel');
-      const liveBody = document.getElementById('live-panel-body');
-      const liveCount = document.getElementById('live-count');
-      const liveDot = document.getElementById('live-dot');
-      const liveLabel = document.getElementById('live-label');
+      const msgs = messages || [];
       const logs = liveLogs || [];
-      if (logs.length > 0) {
-        livePanel.style.display = 'block';
-        const isRunning = agent.status === 'running';
-        liveDot.className = isRunning ? 'dot ok' : 'dot';
-        liveLabel.textContent = isRunning ? '实时执行动态 · Live Activity' : '执行过程记录 · Activity History';
-        const userPref = liveCollapsedByAgent[agent.id];
-        const shouldCollapse = userPref !== undefined ? userPref : !isRunning;
-        livePanel.classList.toggle('collapsed', shouldCollapse);
-        liveCount.textContent = logs.length + ' 条事件 · ' + (shouldCollapse ? '点击展开' : '点击收起');
-        liveBody.innerHTML = logs.map((l) =>
-          '<div class="live-line"><span class="live-ts">' + escapeHtml(formatClock(l.ts)) + '</span><span>' + escapeHtml(l.text) + '</span></div>'
-        ).join('');
-        if (isRunning) liveBody.scrollTop = liveBody.scrollHeight;
-      } else {
-        livePanel.style.display = 'none';
+
+      // Map each activity log to the user turn it belongs to based on timestamp
+      const userIndices = [];
+      for (let i = 0; i < msgs.length; i++) {
+        if (msgs[i].role === 'user') userIndices.push(i);
       }
+      const logsByUserIdx = {};
+      for (const log of logs) {
+        const t = new Date(log.ts || 0).getTime();
+        let owner = userIndices.length > 0 ? userIndices[0] : -1;
+        for (const ui of userIndices) {
+          const ut = new Date(msgs[ui].created_at || 0).getTime();
+          if (t >= ut - 2000) owner = ui;
+        }
+        if (owner >= 0) {
+          (logsByUserIdx[owner] = logsByUserIdx[owner] || []).push(log);
+        }
+      }
+
+      const lastUserIdx = userIndices.length > 0 ? userIndices[userIndices.length - 1] : -1;
+      const htmlParts = [];
+      for (let i = 0; i < msgs.length; i++) {
+        const m = msgs[i];
+        htmlParts.push(
+          '<div class="bubble ' + escapeHtml(m.role) + '">' +
+            '<div class="bubble-head"><span>' + escapeHtml(m.role.toUpperCase()) + '</span><span>' + formatTime(m.created_at) + '</span></div>' +
+            (m.role === 'system' ? escapeHtml(m.content) : renderMarkdown(m.content)) +
+          '</div>'
+        );
+        if (m.role === 'user') {
+          const turnLogs = logsByUserIdx[i] || [];
+          if (turnLogs.length > 0) {
+            const isActiveTurn = agent.status === 'running' && i === lastUserIdx;
+            const turnKey = agent.id + '_' + m.id;
+            const userPref = liveCollapsedByAgent[turnKey];
+            const collapsed = userPref !== undefined ? userPref : !isActiveTurn;
+            htmlParts.push(
+              '<div id="turn-act-' + escapeHtml(turnKey) + '" class="turn-activity' + (isActiveTurn ? ' running' : '') + (collapsed ? ' collapsed' : '') + '">' +
+                '<div class="turn-activity-head" onclick="toggleTurnActivity(\\'' + escapeHtml(turnKey) + '\\')">' +
+                  '<span style="display:flex; align-items:center; gap:7px;"><span class="dot' + (isActiveTurn ? ' ok' : '') + '"></span>' + (isActiveTurn ? '实时执行动态 · 进行中' : '本轮执行过程') + '</span>' +
+                  '<span class="turn-act-count" data-n="' + turnLogs.length + '" style="color:var(--text-faint);">' + turnLogs.length + ' 步 · ' + (collapsed ? '点击展开' : '点击收起') + '</span>' +
+                '</div>' +
+                '<div class="turn-activity-body">' +
+                  turnLogs.map((l) =>
+                    '<div class="live-line"><span class="live-ts">' + escapeHtml(formatClock(l.ts)) + '</span><span>' + escapeHtml(l.text) + '</span></div>'
+                  ).join('') +
+                '</div>' +
+              '</div>'
+            );
+          }
+        }
+      }
+
+      stream.innerHTML = htmlParts.join('') || '<div style="color:var(--text-faint); font-size:13px;">等待输出...</div>';
+      if (nearBottom) stream.scrollTop = stream.scrollHeight;
 
       document.getElementById('composer').style.display = agent.status === 'running' ? 'none' : 'block';
     }
