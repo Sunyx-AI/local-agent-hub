@@ -17,9 +17,12 @@ npm run build
 npm link
 ```
 
-## 守护进程管理（支持自动拉起，也支持手动管理）
+## 守护进程管理与本地单页看板
 
 平时**不需要手动开黑框**：当主 Agent 第一次调用 MCP 工具时，`agent-hub-mcp` 会自动在后台静默拉起守护进程（日志写入 `~/.local-agent-hub/daemon.log`）。
+
+- **本地可视化看板（纯离线，零外网资源）**：守护进程运行后，浏览器打开 **`http://127.0.0.1:4399/`** 即可查看所有子 Agent 状态、对话记录、分支信息、在线改持久化模型、发送追问、一键中止/清理 Worktree 或关闭守护进程。
+- **全局协作规则模板**：将 [docs/global-rule.GEMINI.md](./docs/global-rule.GEMINI.md) 复制到 `~/.gemini/config/GEMINI.md`，即可让 `agy` 自动判断何时拆分任务给子 Agent。
 
 如需手动查看状态或关闭：
 

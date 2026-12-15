@@ -11,6 +11,7 @@ import { killProcessTree } from './adapters/utils.js';
 import { HubConfigStore } from './config.js';
 import { HubStore } from './store.js';
 import type { AgentRecord, ProviderId } from './types.js';
+import { DASHBOARD_HTML } from './ui.js';
 import { createIsolatedWorktree, removeIsolatedWorktree } from './worktree.js';
 
 const DATA_DIR = process.env.AGENT_HUB_DATA_DIR || path.join(os.homedir(), '.local-agent-hub');
@@ -193,6 +194,10 @@ const sendPromptSchema = z.object({
 });
 
 const app = Fastify({ logger: false });
+
+app.get('/', async (_req, reply) => {
+  return reply.type('text/html; charset=utf-8').send(DASHBOARD_HTML);
+});
 
 app.get('/health', async () => ({
   ok: true,
