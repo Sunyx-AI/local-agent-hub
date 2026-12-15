@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { ADAPTERS, getAdapter } from './adapters/index.js';
 import { killProcessTree } from './adapters/utils.js';
 import { HubConfigStore } from './config.js';
+import { discoverProvider } from './discovery.js';
 import { HubStore } from './store.js';
 import type { AgentRecord, ProviderId } from './types.js';
 import { DASHBOARD_HTML } from './ui.js';
@@ -235,11 +236,17 @@ app.get('/providers', async () => {
   const cfg = configStore.read();
   return {
     configPath: configStore.getPath(),
-    providers: Object.values(ADAPTERS).map((a) => ({
-      id: a.id,
-      description: a.description,
-      configuredDefaultModel: cfg.defaultModels[a.id] ?? null,
-    })),
+    providers: Object.values(ADAPTERS).map((a) => {
+      const discovered = discoverProvider(a.id);
+      return {
+        id: a.id,
+        description: a.description,
+        available: discovered.available,
+        binaryPath: discovered.binaryPath,
+        availableModels: discovered.availableModels,
+        configuredDefaultModel: cfg.defaultModels[a.id] ?? null,
+      };
+    }),
   };
 });
 

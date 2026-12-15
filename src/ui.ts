@@ -126,6 +126,18 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       align-items: center;
       gap: 8px;
     }
+    .model-select {
+      flex: 1;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 13px;
+      font-family: var(--mono);
+      outline: none;
+    }
+    .model-select:focus { border-color: var(--accent); }
 
     /* Buttons */
     button {
@@ -572,7 +584,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
     </div>
 
     <div class="header-actions">
-      <button class="primary" onclick="openModal('create-modal')">
+      <button class="primary" onclick="openCreateModal()">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
         新建子 Agent
       </button>
@@ -677,13 +689,8 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
         </div>
         <div class="field-row">
           <div class="field">
-            <label>Provider</label>
-            <select id="new-provider">
-              <option value="codex">codex</option>
-              <option value="claude">claude</option>
-              <option value="trae-cli">trae-cli</option>
-              <option value="agy">agy</option>
-            </select>
+            <label>Provider（自动检测本机安装状态）</label>
+            <select id="new-provider" onchange="onCreateProviderChange()"></select>
           </div>
           <div class="field">
             <label>权限模式</label>
@@ -699,8 +706,9 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
             <input id="new-cwd" type="text" value="D:\\CAE-master" />
           </div>
           <div class="field">
-            <label>模型（可选，留空用默认）</label>
-            <input id="new-model" type="text" placeholder="例如 gpt-6-luna" />
+            <label>模型（自动扫描可选，或手动输入）</label>
+            <input id="new-model" list="new-model-datalist" type="text" placeholder="留空 = 使用默认模型" />
+            <datalist id="new-model-datalist"></datalist>
           </div>
         </div>
         <div class="field">
@@ -719,6 +727,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
 
   <script>
     let allAgents = [];
+    let cachedProviders = [];
     let selectedAgentId = null;
     let currentFilter = 'all';
 
@@ -773,30 +782,98 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       }
     }
 
-    async function openModelsModal() {
-      openModal('models-modal');
+    async function fetchProviders() {
       const res = await fetch('/providers');
       const data = await res.json();
+      cachedProviders = data.providers || [];
+      return data;
+    }
+
+    async function openCreateModal() {
+      await fetchProviders();
+      const sel = document.getElementById('new-provider');
+      const sorted = [...cachedProviders].sort((a, b) => Number(b.available) - Number(a.available));
+      sel.innerHTML = sorted.map((p) =>
+        '<option value="' + escapeHtml(p.id) + '">' +
+          escapeHtml(p.id) + (p.available ? ' (本机可用)' : ' (未安装)') +
+        '</option>'
+      ).join('');
+      onCreateProviderChange();
+      openModal('create-modal');
+    }
+
+    function onCreateProviderChange() {
+      const pid = document.getElementById('new-provider').value;
+      const p = cachedProviders.find((x) => x.id === pid);
+      const dl = document.getElementById('new-model-datalist');
+      const input = document.getElementById('new-model');
+      const models = (p && p.availableModels) ? p.availableModels : [];
+      dl.innerHTML = models.map((m) => '<option value="' + escapeHtml(m) + '"></option>').join('');
+      input.value = (p && p.configuredDefaultModel) ? p.configuredDefaultModel : '';
+      input.placeholder = models.length > 0
+        ? '点击下拉选择（已发现 ' + models.length + ' 个模型），或留空用默认'
+        : '留空 = 沿用原 CLI 默认，或手动输入模型名';
+    }
+
+    async function openModelsModal() {
+      openModal('models-modal');
+      const data = await fetchProviders();
       document.getElementById('config-path').textContent = data.configPath || '';
       const list = document.getElementById('models-list');
       list.innerHTML = (data.providers || []).map((p) => {
         const val = p.configuredDefaultModel || '';
+        const models = p.availableModels || [];
+        const statusBadge = p.available
+          ? '<span class="badge done">本机可用</span>'
+          : '<span class="badge mode-readonly">未安装</span>';
+        const hasDropdown = models.length > 0;
+        const isCustom = val && !models.includes(val);
+        const options = ['<option value="">沿用原 CLI 默认</option>']
+          .concat(models.map((m) => '<option value="' + escapeHtml(m) + '"' + (val === m ? ' selected' : '') + '>' + escapeHtml(m) + '</option>'))
+          .concat(isCustom ? ['<option value="' + escapeHtml(val) + '" selected>' + escapeHtml(val) + ' (自定义)</option>'] : [])
+          .concat(['<option value="__custom__">手动输入其他模型...</option>'])
+          .join('');
+
         return '<div class="model-item">' +
           '<div class="model-item-top">' +
-            '<span class="badge provider">' + escapeHtml(p.id) + '</span>' +
-            '<span style="font-size:11px; color:var(--text-faint);">' + (val ? '已独立覆盖' : '跟随原 CLI 默认') + '</span>' +
+            '<div style="display:flex; align-items:center; gap:8px;">' +
+              '<span class="badge provider">' + escapeHtml(p.id) + '</span>' +
+              statusBadge +
+            '</div>' +
+            '<span style="font-size:11px; color:var(--text-faint);">' + (val ? '独立覆盖：' + escapeHtml(val) : '跟随原 CLI 默认') + '</span>' +
           '</div>' +
           '<div style="font-size:12px; color:var(--text-dim);">' + escapeHtml(p.description) + '</div>' +
+          (p.binaryPath ? '<div style="font-size:11px; color:var(--text-faint); font-family:var(--mono); overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(p.binaryPath) + '</div>' : '') +
           '<div class="model-item-row">' +
-            '<input id="cfg-' + escapeHtml(p.id) + '" type="text" value="' + escapeHtml(val) + '" placeholder="留空 = 沿用原 CLI 默认" />' +
+            (hasDropdown
+              ? '<select id="sel-' + escapeHtml(p.id) + '" class="model-select" onchange="onModelSelectChange(\\'' + escapeHtml(p.id) + '\\')">' + options + '</select>'
+              : '') +
+            '<input id="cfg-' + escapeHtml(p.id) + '" type="text" value="' + escapeHtml(val) + '" placeholder="留空 = 沿用原 CLI 默认" style="' + (hasDropdown ? 'display:none;' : '') + '" />' +
             '<button class="primary sm" onclick="saveModel(\\'' + escapeHtml(p.id) + '\\')">保存</button>' +
           '</div>' +
         '</div>';
       }).join('');
     }
 
+    function onModelSelectChange(provider) {
+      const sel = document.getElementById('sel-' + provider);
+      const inp = document.getElementById('cfg-' + provider);
+      if (sel.value === '__custom__') {
+        sel.style.display = 'none';
+        inp.style.display = 'block';
+        inp.focus();
+      } else {
+        inp.value = sel.value;
+      }
+    }
+
     async function saveModel(provider) {
-      const val = document.getElementById('cfg-' + provider).value.trim();
+      const sel = document.getElementById('sel-' + provider);
+      const inp = document.getElementById('cfg-' + provider);
+      let val = inp ? inp.value.trim() : '';
+      if (sel && sel.style.display !== 'none' && sel.value !== '__custom__') {
+        val = sel.value.trim();
+      }
       const res = await fetch('/config/model', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
