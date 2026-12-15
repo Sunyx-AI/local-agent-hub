@@ -940,6 +940,13 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       renderAgentList();
     }
 
+    function formatClock(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return String(iso).slice(11, 19);
+      return d.toLocaleTimeString('zh-CN', { hour12: false });
+    }
+
     function formatTime(iso) {
       if (!iso) return '';
       const diff = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
@@ -1205,7 +1212,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
         livePanel.style.display = 'block';
         liveCount.textContent = logs.length + ' 条事件';
         liveBody.innerHTML = logs.map((l) =>
-          '<div class="live-line"><span class="live-ts">' + escapeHtml((l.ts || '').slice(11, 19)) + '</span><span>' + escapeHtml(l.text) + '</span></div>'
+          '<div class="live-line"><span class="live-ts">' + escapeHtml(formatClock(l.ts)) + '</span><span>' + escapeHtml(l.text) + '</span></div>'
         ).join('');
         liveBody.scrollTop = liveBody.scrollHeight;
       } else {

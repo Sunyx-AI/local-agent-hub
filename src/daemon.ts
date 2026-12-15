@@ -107,7 +107,8 @@ if (cliSubcommand === 'watch') {
       const logs = data.liveLogs ?? [];
       while (printed < logs.length) {
         const entry = logs[printed++];
-        console.log(`[${entry.ts.slice(11, 19)}] ${entry.text}`);
+        const localTime = new Date(entry.ts).toLocaleTimeString('zh-CN', { hour12: false });
+        console.log(`[${localTime}] ${entry.text}`);
       }
       if (data.agent.status !== 'running') {
         console.log(`\n--- status: ${data.agent.status} ---`);
