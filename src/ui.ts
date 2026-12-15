@@ -1,4 +1,8 @@
-export const DASHBOARD_HTML = `<!DOCTYPE html>
+export function renderDashboardHtml(authToken: string): string {
+  return DASHBOARD_HTML.replace('__HUB_TOKEN__', JSON.stringify(authToken));
+}
+
+const DASHBOARD_HTML = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
@@ -464,7 +468,12 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       font-weight: 600;
       color: #93b4ff;
       font-family: var(--mono);
+      cursor: pointer;
+      user-select: none;
     }
+    .live-panel-head:hover { background: rgba(108, 140, 255, 0.16); }
+    .live-panel.collapsed .live-panel-body { display: none; }
+    .live-panel.collapsed .live-panel-head { border-bottom: none; }
     .live-panel-body {
       max-height: 150px;
       overflow-y: auto;
@@ -734,8 +743,8 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
         </div>
         <div id="chat-stream" class="chat-stream"></div>
         <div id="live-panel" class="live-panel">
-          <div class="live-panel-head">
-            <span style="display:flex; align-items:center; gap:7px;"><span class="dot ok"></span>实时执行动态 · Live Activity</span>
+          <div class="live-panel-head" onclick="toggleLivePanel()">
+            <span style="display:flex; align-items:center; gap:7px;"><span id="live-dot" class="dot ok"></span><span id="live-label">执行过程日志 · Activity</span></span>
             <span id="live-count" style="color:var(--text-faint);"></span>
           </div>
           <div id="live-panel-body" class="live-panel-body"></div>
@@ -823,10 +832,25 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
   <div id="toast" class="toast"></div>
 
   <script>
+    const HUB_TOKEN = __HUB_TOKEN__;
     let allAgents = [];
     let cachedProviders = [];
     let selectedAgentId = null;
     let currentFilter = 'all';
+    const liveCollapsedByAgent = {};
+
+    function apiFetch(url, options = {}) {
+      const headers = Object.assign({ 'X-Hub-Token': HUB_TOKEN }, options.headers || {});
+      return fetch(url, Object.assign({}, options, { headers }));
+    }
+
+    function toggleLivePanel() {
+      if (!selectedAgentId) return;
+      const panel = document.getElementById('live-panel');
+      const nowCollapsed = !panel.classList.contains('collapsed');
+      liveCollapsedByAgent[selectedAgentId] = nowCollapsed;
+      panel.classList.toggle('collapsed', nowCollapsed);
+    }
 
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -973,7 +997,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
     }
 
     async function fetchProviders(refresh = false) {
-      const res = await fetch('/providers' + (refresh ? '?refresh=true' : ''));
+      const res = await apiFetch('/providers' + (refresh ? '?refresh=true' : ''));
       const data = await res.json();
       cachedProviders = data.providers || [];
       return data;
@@ -1067,7 +1091,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       if (sel && sel.style.display !== 'none' && sel.value !== '__custom__') {
         val = sel.value.trim();
       }
-      const res = await fetch('/config/model', {
+      const res = await apiFetch('/config/model', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider, model: val || null }),
@@ -1093,7 +1117,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       }
       const body = { title, provider, mode, cwd, prompt };
       if (model) body.model = model;
-      const res = await fetch('/agents', {
+      const res = await apiFetch('/agents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -1112,7 +1136,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
 
     async function loadAgents() {
       try {
-        const res = await fetch('/agents');
+        const res = await apiFetch('/agents');
         const data = await res.json();
         allAgents = data.agents || [];
         renderAgentList();
@@ -1171,7 +1195,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
     }
 
     async function loadAgentDetail(id) {
-      const res = await fetch('/agents/' + encodeURIComponent(id));
+      const res = await apiFetch('/agents/' + encodeURIComponent(id));
       if (!res.ok) return;
       const { agent, messages, liveLogs } = await res.json();
       document.getElementById('empty-state').style.display = 'none';
@@ -1207,14 +1231,22 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       const livePanel = document.getElementById('live-panel');
       const liveBody = document.getElementById('live-panel-body');
       const liveCount = document.getElementById('live-count');
+      const liveDot = document.getElementById('live-dot');
+      const liveLabel = document.getElementById('live-label');
       const logs = liveLogs || [];
-      if (agent.status === 'running' && logs.length > 0) {
+      if (logs.length > 0) {
         livePanel.style.display = 'block';
-        liveCount.textContent = logs.length + ' 条事件';
+        const isRunning = agent.status === 'running';
+        liveDot.className = isRunning ? 'dot ok' : 'dot';
+        liveLabel.textContent = isRunning ? '实时执行动态 · Live Activity' : '执行过程记录 · Activity History';
+        const userPref = liveCollapsedByAgent[agent.id];
+        const shouldCollapse = userPref !== undefined ? userPref : !isRunning;
+        livePanel.classList.toggle('collapsed', shouldCollapse);
+        liveCount.textContent = logs.length + ' 条事件 · ' + (shouldCollapse ? '点击展开' : '点击收起');
         liveBody.innerHTML = logs.map((l) =>
           '<div class="live-line"><span class="live-ts">' + escapeHtml(formatClock(l.ts)) + '</span><span>' + escapeHtml(l.text) + '</span></div>'
         ).join('');
-        liveBody.scrollTop = liveBody.scrollHeight;
+        if (isRunning) liveBody.scrollTop = liveBody.scrollHeight;
       } else {
         livePanel.style.display = 'none';
       }
@@ -1234,7 +1266,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       const input = document.getElementById('followup-input');
       const prompt = input.value.trim();
       if (!prompt) return;
-      const res = await fetch('/agents/' + encodeURIComponent(selectedAgentId) + '/prompt', {
+      const res = await apiFetch('/agents/' + encodeURIComponent(selectedAgentId) + '/prompt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt }),
@@ -1249,13 +1281,13 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
     }
 
     async function cancelAgent(id) {
-      await fetch('/agents/' + encodeURIComponent(id) + '/cancel', { method: 'POST' });
+      await apiFetch('/agents/' + encodeURIComponent(id) + '/cancel', { method: 'POST' });
       showToast('已中止运行');
       await refreshAll();
     }
 
     async function deleteAgent(id, cleanupWorktree) {
-      await fetch('/agents/' + encodeURIComponent(id) + '?cleanupWorktree=' + (cleanupWorktree ? 'true' : 'false'), { method: 'DELETE' });
+      await apiFetch('/agents/' + encodeURIComponent(id) + '?cleanupWorktree=' + (cleanupWorktree ? 'true' : 'false'), { method: 'DELETE' });
       if (selectedAgentId === id) selectedAgentId = null;
       showToast('已删除并清理');
       await refreshAll();
@@ -1263,7 +1295,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
 
     async function shutdownDaemon() {
       if (!confirm('确认优雅关闭本地守护进程？')) return;
-      await fetch('/shutdown', { method: 'POST' }).catch(() => {});
+      await apiFetch('/shutdown', { method: 'POST' }).catch(() => {});
       showToast('守护进程正在关闭...');
       setTimeout(loadHealth, 600);
     }

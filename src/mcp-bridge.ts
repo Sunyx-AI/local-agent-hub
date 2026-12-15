@@ -11,6 +11,29 @@ import { z } from 'zod';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DAEMON_URL = process.env.AGENT_HUB_URL || 'http://127.0.0.1:4399';
 const DATA_DIR = process.env.AGENT_HUB_DATA_DIR || path.join(os.homedir(), '.local-agent-hub');
+const TOKEN_PATH = path.join(DATA_DIR, 'auth.token');
+
+// Enforce loopback-only target URL by default to prevent accidental external leakage
+function assertSafeDaemonUrl(rawUrl: string): URL {
+  const parsed = new URL(rawUrl);
+  const loopbackHosts = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+  if (!loopbackHosts.has(parsed.hostname.toLowerCase()) && process.env.AGENT_HUB_ALLOW_REMOTE !== 'true') {
+    throw new Error(
+      `Refusing non-loopback AGENT_HUB_URL (${rawUrl}). Only 127.0.0.1/localhost is allowed unless AGENT_HUB_ALLOW_REMOTE=true.`,
+    );
+  }
+  return parsed;
+}
+
+const SAFE_DAEMON_URL = assertSafeDaemonUrl(DAEMON_URL);
+
+function readAuthToken(): string {
+  try {
+    return fs.existsSync(TOKEN_PATH) ? fs.readFileSync(TOKEN_PATH, 'utf8').trim() : '';
+  } catch {
+    return '';
+  }
+}
 
 async function isDaemonHealthy(): Promise<boolean> {
   try {
@@ -24,8 +47,7 @@ async function isDaemonHealthy(): Promise<boolean> {
 async function ensureDaemonRunning(): Promise<void> {
   if (await isDaemonHealthy()) return;
 
-  const url = new URL(DAEMON_URL);
-  const isLocal = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
+  const isLocal = SAFE_DAEMON_URL.hostname === '127.0.0.1' || SAFE_DAEMON_URL.hostname === 'localhost';
   if (!isLocal) {
     throw new Error(`Daemon at ${DAEMON_URL} is unreachable and cannot be auto-started remotely.`);
   }
@@ -41,7 +63,7 @@ async function ensureDaemonRunning(): Promise<void> {
     stdio: ['ignore', logFd, logFd],
     env: {
       ...process.env,
-      AGENT_HUB_PORT: url.port || '4399',
+      AGENT_HUB_PORT: SAFE_DAEMON_URL.port || '4399',
     },
   });
   child.unref();
@@ -59,25 +81,25 @@ async function ensureDaemonRunning(): Promise<void> {
 }
 
 async function callDaemon(endpoint: string, init?: RequestInit): Promise<unknown> {
-  let res: Response;
-  try {
-    res = await fetch(`${DAEMON_URL}${endpoint}`, {
+  const doFetch = () => {
+    const token = readAuthToken();
+    return fetch(`${DAEMON_URL}${endpoint}`, {
       ...init,
       headers: {
         'Content-Type': 'application/json',
+        ...(token ? { 'X-Hub-Token': token } : {}),
         ...(init?.headers ?? {}),
       },
     });
+  };
+
+  let res: Response;
+  try {
+    res = await doFetch();
   } catch {
     // Auto-start daemon on first connection failure, then retry once
     await ensureDaemonRunning();
-    res = await fetch(`${DAEMON_URL}${endpoint}`, {
-      ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(init?.headers ?? {}),
-      },
-    });
+    res = await doFetch();
   }
 
   const data = await res.json().catch(() => ({}));

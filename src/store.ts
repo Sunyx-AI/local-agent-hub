@@ -42,6 +42,14 @@ export class HubStore {
         created_at TEXT NOT NULL,
         FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE
       );
+
+      CREATE TABLE IF NOT EXISTS activity_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        agent_id TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE
+      );
     `);
   }
 
@@ -135,5 +143,22 @@ export class HubStore {
       .prepare('SELECT * FROM messages WHERE agent_id = ? ORDER BY id DESC LIMIT ?')
       .all(agentId, limit);
     return (rows as unknown as MessageRecord[]).reverse();
+  }
+
+  addActivityLog(agentId: string, text: string): void {
+    const clean = text.trim();
+    if (!clean) return;
+    this.db
+      .prepare('INSERT INTO activity_logs (agent_id, text, created_at) VALUES (?, ?, ?)')
+      .run(agentId, clean, new Date().toISOString());
+  }
+
+  getActivityLogs(agentId: string, limit = 120): Array<{ ts: string; text: string }> {
+    const rows = this.db
+      .prepare(
+        'SELECT created_at AS ts, text FROM activity_logs WHERE agent_id = ? ORDER BY id DESC LIMIT ?',
+      )
+      .all(agentId, limit);
+    return (rows as unknown as Array<{ ts: string; text: string }>).reverse();
   }
 }

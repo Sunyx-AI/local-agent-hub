@@ -32,6 +32,15 @@ function resolveWindowsCommand(command: string): { cmd: string; useShell: boolea
   return { cmd: command, useShell: false };
 }
 
+const SAFE_ARG_RE = /^[a-zA-Z0-9._:/@[\]-]+$/;
+
+export function assertSafeCliArg(label: string, value: string): string {
+  if (!SAFE_ARG_RE.test(value)) {
+    throw new Error(`Invalid characters in ${label}: "${value}"`);
+  }
+  return value;
+}
+
 export function spawnCli(
   command: string,
   args: string[],

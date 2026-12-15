@@ -1,5 +1,5 @@
 import type { AdapterRunParams, AdapterRunResult, ProviderAdapter } from '../types.js';
-import { createLineParser, spawnCli } from './utils.js';
+import { assertSafeCliArg, createLineParser, spawnCli } from './utils.js';
 
 export const codexAdapter: ProviderAdapter = {
   id: 'codex',
@@ -9,14 +9,14 @@ export const codexAdapter: ProviderAdapter = {
     return new Promise((resolve, reject) => {
       const cmd = process.env.CODEX_CLI_CMD || 'codex';
       const defaultModel = process.env.CODEX_DEFAULT_MODEL || 'gpt-6-luna';
-      const model = params.model || defaultModel;
+      const model = assertSafeCliArg('model', params.model || defaultModel);
       const sandbox = params.mode === 'readonly' ? 'read-only' : 'workspace-write';
 
       const args: string[] = params.sessionId
         ? [
             'exec',
             'resume',
-            params.sessionId,
+            assertSafeCliArg('sessionId', params.sessionId),
             '--json',
             '--skip-git-repo-check',
             '-m',

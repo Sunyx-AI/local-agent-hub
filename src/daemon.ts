@@ -12,12 +12,13 @@ import { HubConfigStore } from './config.js';
 import { discoverProvider } from './discovery.js';
 import { HubStore } from './store.js';
 import type { AgentRecord, ProviderId } from './types.js';
-import { DASHBOARD_HTML } from './ui.js';
+import { renderDashboardHtml } from './ui.js';
 import { createIsolatedWorktree, removeIsolatedWorktree } from './worktree.js';
 
 const DATA_DIR = process.env.AGENT_HUB_DATA_DIR || path.join(os.homedir(), '.local-agent-hub');
 const DB_PATH = path.join(DATA_DIR, 'hub.db');
 const PID_PATH = path.join(DATA_DIR, 'daemon.pid');
+const TOKEN_PATH = path.join(DATA_DIR, 'auth.token');
 const WORKTREE_ROOT = path.join(DATA_DIR, 'worktrees');
 const configStore = new HubConfigStore(DATA_DIR);
 
@@ -25,6 +26,28 @@ const configStore = new HubConfigStore(DATA_DIR);
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.AGENT_HUB_PORT || 4399);
 const MAX_CONCURRENCY = Number(process.env.AGENT_HUB_MAX_CONCURRENCY || 6);
+const ALLOWED_ROOTS = (process.env.AGENT_HUB_ALLOWED_ROOTS || '')
+  .split(/[;,]/)
+  .map((s) => s.trim())
+  .filter(Boolean)
+  .map((p) => path.resolve(p));
+
+function readLocalToken(): string {
+  try {
+    return fs.existsSync(TOKEN_PATH) ? fs.readFileSync(TOKEN_PATH, 'utf8').trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function isPathAllowed(targetPath: string): boolean {
+  if (ALLOWED_ROOTS.length === 0) return true;
+  const resolved = path.resolve(targetPath);
+  return ALLOWED_ROOTS.some((root) => {
+    const rel = path.relative(root, resolved);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  });
+}
 
 const cliSubcommand = process.argv[2];
 
@@ -42,7 +65,11 @@ if (cliSubcommand === 'status') {
 
 if (cliSubcommand === 'stop') {
   try {
-    const res = await fetch(`http://${HOST}:${PORT}/shutdown`, { method: 'POST' });
+    const token = readLocalToken();
+    const res = await fetch(`http://${HOST}:${PORT}/shutdown`, {
+      method: 'POST',
+      headers: token ? { 'X-Hub-Token': token } : {},
+    });
     if (res.ok) {
       console.log('[local-agent-hub] Daemon shutdown requested successfully.');
       process.exit(0);
@@ -95,7 +122,10 @@ if (cliSubcommand === 'watch') {
   let printed = 0;
   for (;;) {
     try {
-      const res = await fetch(`http://${HOST}:${PORT}/agents/${encodeURIComponent(targetId)}`);
+      const token = readLocalToken();
+      const res = await fetch(`http://${HOST}:${PORT}/agents/${encodeURIComponent(targetId)}`, {
+        headers: token ? { 'X-Hub-Token': token } : {},
+      });
       if (!res.ok) {
         console.error(`Agent ${targetId} not found.`);
         process.exit(1);
@@ -127,15 +157,12 @@ if (cliSubcommand === 'watch') {
 const store = new HubStore(DB_PATH);
 const runningProcs = new Map<string, ChildProcess>();
 const waiters = new Map<string, Array<() => void>>();
-const liveLogs = new Map<string, Array<{ ts: string; text: string }>>();
+
+// Per-daemon random local auth token (prevents unauthorized cross-origin/local access)
+const AUTH_TOKEN = crypto.randomBytes(24).toString('hex');
 
 function appendLiveLog(agentId: string, text: string): void {
-  const clean = text.trim();
-  if (!clean) return;
-  const list = liveLogs.get(agentId) ?? [];
-  list.push({ ts: new Date().toISOString(), text: clean });
-  if (list.length > 80) list.shift();
-  liveLogs.set(agentId, list);
+  store.addActivityLog(agentId, text);
 }
 
 function notifyWaiters(agentId: string): void {
@@ -177,7 +204,10 @@ function startAgentTurn(agent: AgentRecord, prompt: string): void {
   const adapter = getAdapter(agent.provider);
   store.addMessage(agent.id, 'user', prompt);
   store.updateAgent(agent.id, { status: 'running', last_error: null });
-  liveLogs.set(agent.id, [{ ts: new Date().toISOString(), text: `🚀 启动 ${agent.provider}${agent.model ? '/' + agent.model : ''} (${agent.mode})` }]);
+  appendLiveLog(
+    agent.id,
+    `🚀 启动 ${agent.provider}${agent.model ? '/' + agent.model : ''} (${agent.mode})`,
+  );
 
   void adapter
     .run({
@@ -248,8 +278,37 @@ const sendPromptSchema = z.object({
 
 const app = Fastify({ logger: false });
 
+const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]);
+
+app.addHook('onRequest', async (req, reply) => {
+  // 1. Block DNS rebinding attacks: Host header must strictly match local loopback
+  const host = (req.headers.host || '').toLowerCase();
+  if (!ALLOWED_HOSTS.has(host)) {
+    return reply.code(403).send({ error: `Forbidden Host header: ${host}` });
+  }
+
+  // 2. Block cross-site CSRF on state-changing requests
+  const method = req.method.toUpperCase();
+  const origin = req.headers.origin;
+  if (origin && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
+    if (!ALLOWED_ORIGINS.has(origin.toLowerCase())) {
+      return reply.code(403).send({ error: `Forbidden Origin header: ${origin}` });
+    }
+  }
+
+  // 3. Require local random auth token for all API endpoints (except GET / and GET /health)
+  const urlPath = req.url.split('?')[0];
+  if (urlPath !== '/' && urlPath !== '/health') {
+    const provided = req.headers['x-hub-token'];
+    if (provided !== AUTH_TOKEN) {
+      return reply.code(401).send({ error: 'Unauthorized: missing or invalid X-Hub-Token' });
+    }
+  }
+});
+
 app.get('/', async (_req, reply) => {
-  return reply.type('text/html; charset=utf-8').send(DASHBOARD_HTML);
+  return reply.type('text/html; charset=utf-8').send(renderDashboardHtml(AUTH_TOKEN));
 });
 
 app.get('/health', async () => ({
@@ -270,6 +329,7 @@ async function gracefulShutdown(): Promise<void> {
   }
   try {
     fs.rmSync(PID_PATH, { force: true });
+    fs.rmSync(TOKEN_PATH, { force: true });
   } catch {
     // ignore
   }
@@ -346,8 +406,15 @@ app.post('/agents', async (req, reply) => {
   }
 
   const input = parsed.data;
+  const resolvedCwd = path.resolve(input.cwd);
+  if (!isPathAllowed(resolvedCwd)) {
+    return reply.code(403).send({
+      error: `Working directory "${resolvedCwd}" is outside AGENT_HUB_ALLOWED_ROOTS.`,
+    });
+  }
+
   const agentId = `agt_${crypto.randomBytes(6).toString('hex')}`;
-  let effectiveCwd = path.resolve(input.cwd);
+  let effectiveCwd = resolvedCwd;
   let worktreePath: string | null = null;
   let branchName: string | null = null;
 
@@ -399,7 +466,8 @@ app.get('/agents/:id', async (req, reply) => {
 
   const updated = store.getAgent(id)!;
   const messages = store.getMessages(id, 20);
-  return { agent: updated, messages, liveLogs: liveLogs.get(id) ?? [] };
+  const activityLogs = store.getActivityLogs(id, 120);
+  return { agent: updated, messages, liveLogs: activityLogs };
 });
 
 app.post('/agents/:id/prompt', async (req, reply) => {
@@ -474,6 +542,7 @@ process.on('SIGTERM', () => {
 app.listen({ host: HOST, port: PORT }).then(() => {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(PID_PATH, String(process.pid), 'utf8');
+  fs.writeFileSync(TOKEN_PATH, AUTH_TOKEN, { encoding: 'utf8', mode: 0o600 });
   console.log(`[local-agent-hub] Daemon (PID ${process.pid}) listening strictly on http://${HOST}:${PORT}`);
   console.log(`[local-agent-hub] SQLite DB: ${DB_PATH}`);
   console.log(`[local-agent-hub] Worktrees: ${WORKTREE_ROOT}`);

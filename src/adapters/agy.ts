@@ -1,5 +1,5 @@
 import type { AdapterRunParams, AdapterRunResult, ProviderAdapter } from '../types.js';
-import { createLineParser, extractTextFromJsonEvent, spawnCli } from './utils.js';
+import { assertSafeCliArg, createLineParser, extractTextFromJsonEvent, spawnCli } from './utils.js';
 
 export const agyAdapter: ProviderAdapter = {
   id: 'agy',
@@ -10,7 +10,6 @@ export const agyAdapter: ProviderAdapter = {
       const cmd = process.env.AGY_CLI_CMD || 'agy';
       const args: string[] = [
         '-p',
-        params.prompt,
         '--output-format',
         'stream-json',
         '--mode',
@@ -18,14 +17,16 @@ export const agyAdapter: ProviderAdapter = {
       ];
 
       if (params.model) {
-        args.push('--model', params.model);
+        args.push('--model', assertSafeCliArg('model', params.model));
       }
       if (params.sessionId) {
-        args.push('--resume', params.sessionId);
+        args.push('--resume', assertSafeCliArg('sessionId', params.sessionId));
       }
 
       const child = spawnCli(cmd, args, params.cwd);
       params.onSpawn?.(child);
+      // Pass prompt via stdin to avoid Windows shell metacharacter injection or cmd length limits
+      child.stdin?.write(params.prompt, 'utf8');
       child.stdin?.end();
 
       let sessionId: string | null = params.sessionId ?? null;
