@@ -1,25 +1,83 @@
 #!/usr/bin/env node
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DAEMON_URL = process.env.AGENT_HUB_URL || 'http://127.0.0.1:4399';
+const DATA_DIR = process.env.AGENT_HUB_DATA_DIR || path.join(os.homedir(), '.local-agent-hub');
 
-async function callDaemon(path: string, init?: RequestInit): Promise<unknown> {
+async function isDaemonHealthy(): Promise<boolean> {
+  try {
+    const res = await fetch(`${DAEMON_URL}/health`, { signal: AbortSignal.timeout(1000) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function ensureDaemonRunning(): Promise<void> {
+  if (await isDaemonHealthy()) return;
+
+  const url = new URL(DAEMON_URL);
+  const isLocal = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
+  if (!isLocal) {
+    throw new Error(`Daemon at ${DAEMON_URL} is unreachable and cannot be auto-started remotely.`);
+  }
+
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const logPath = path.join(DATA_DIR, 'daemon.log');
+  const logFd = fs.openSync(logPath, 'a');
+
+  const daemonEntry = path.join(__dirname, 'daemon.js');
+  const child = spawn(process.execPath, [daemonEntry], {
+    detached: true,
+    windowsHide: true,
+    stdio: ['ignore', logFd, logFd],
+    env: {
+      ...process.env,
+      AGENT_HUB_PORT: url.port || '4399',
+    },
+  });
+  child.unref();
+  fs.closeSync(logFd);
+
+  // Wait up to 6 seconds for daemon to become healthy
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    if (await isDaemonHealthy()) return;
+  }
+
+  throw new Error(
+    `Auto-started local-agent-hub daemon, but ${DAEMON_URL} did not become ready. Check logs at ${logPath}.`,
+  );
+}
+
+async function callDaemon(endpoint: string, init?: RequestInit): Promise<unknown> {
   let res: Response;
   try {
-    res = await fetch(`${DAEMON_URL}${path}`, {
+    res = await fetch(`${DAEMON_URL}${endpoint}`, {
       ...init,
       headers: {
         'Content-Type': 'application/json',
         ...(init?.headers ?? {}),
       },
     });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(
-      `Cannot connect to local-agent-hub daemon at ${DAEMON_URL} (${msg}). Start it first with: npm run daemon`,
-    );
+  } catch {
+    // Auto-start daemon on first connection failure, then retry once
+    await ensureDaemonRunning();
+    res = await fetch(`${DAEMON_URL}${endpoint}`, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init?.headers ?? {}),
+      },
+    });
   }
 
   const data = await res.json().catch(() => ({}));

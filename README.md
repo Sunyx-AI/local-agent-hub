@@ -17,11 +17,20 @@ npm run build
 npm link
 ```
 
-## 启动本地守护进程
+## 守护进程管理（支持自动拉起，也支持手动管理）
 
-在任意终端执行：
+平时**不需要手动开黑框**：当主 Agent 第一次调用 MCP 工具时，`agent-hub-mcp` 会自动在后台静默拉起守护进程（日志写入 `~/.local-agent-hub/daemon.log`）。
+
+如需手动查看状态或关闭：
 
 ```powershell
+# 查看守护进程状态与 PID
+agent-hub-daemon status
+
+# 一键优雅关闭（自动停掉正在跑的子 Agent 并清理 PID）
+agent-hub-daemon stop
+
+# 如需在前台直接看实时日志
 agent-hub-daemon
 ```
 

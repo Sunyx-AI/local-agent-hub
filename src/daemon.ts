@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import type { ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -13,12 +14,54 @@ import { createIsolatedWorktree, removeIsolatedWorktree } from './worktree.js';
 
 const DATA_DIR = process.env.AGENT_HUB_DATA_DIR || path.join(os.homedir(), '.local-agent-hub');
 const DB_PATH = path.join(DATA_DIR, 'hub.db');
+const PID_PATH = path.join(DATA_DIR, 'daemon.pid');
 const WORKTREE_ROOT = path.join(DATA_DIR, 'worktrees');
 
 // Security baseline: ALWAYS bind strictly to 127.0.0.1 (loopback only, never 0.0.0.0)
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.AGENT_HUB_PORT || 4399);
 const MAX_CONCURRENCY = Number(process.env.AGENT_HUB_MAX_CONCURRENCY || 6);
+
+const cliSubcommand = process.argv[2];
+
+if (cliSubcommand === 'status') {
+  try {
+    const res = await fetch(`http://${HOST}:${PORT}/health`);
+    const data = await res.json();
+    console.log('[local-agent-hub] Daemon is RUNNING:', JSON.stringify(data));
+    process.exit(0);
+  } catch {
+    console.log(`[local-agent-hub] Daemon is STOPPED (http://${HOST}:${PORT} unreachable).`);
+    process.exit(1);
+  }
+}
+
+if (cliSubcommand === 'stop') {
+  try {
+    const res = await fetch(`http://${HOST}:${PORT}/shutdown`, { method: 'POST' });
+    if (res.ok) {
+      console.log('[local-agent-hub] Daemon shutdown requested successfully.');
+      process.exit(0);
+    }
+  } catch {
+    // Fallback to PID file if HTTP is unresponsive
+    if (fs.existsSync(PID_PATH)) {
+      const pid = Number(fs.readFileSync(PID_PATH, 'utf8').trim());
+      if (Number.isInteger(pid) && pid > 0) {
+        try {
+          process.kill(pid);
+          fs.rmSync(PID_PATH, { force: true });
+          console.log(`[local-agent-hub] Terminated daemon PID ${pid}.`);
+          process.exit(0);
+        } catch {
+          // already dead
+        }
+      }
+    }
+  }
+  console.log('[local-agent-hub] Daemon is not running.');
+  process.exit(0);
+}
 
 const store = new HubStore(DB_PATH);
 const runningProcs = new Map<string, ChildProcess>();
@@ -132,11 +175,35 @@ const app = Fastify({ logger: false });
 
 app.get('/health', async () => ({
   ok: true,
+  pid: process.pid,
   host: HOST,
   port: PORT,
   runningCount: runningProcs.size,
   maxConcurrency: MAX_CONCURRENCY,
 }));
+
+async function gracefulShutdown(): Promise<void> {
+  for (const [id, proc] of runningProcs.entries()) {
+    store.updateAgent(id, { status: 'cancelled' });
+    await killProcessTree(proc);
+    runningProcs.delete(id);
+    notifyWaiters(id);
+  }
+  try {
+    fs.rmSync(PID_PATH, { force: true });
+  } catch {
+    // ignore
+  }
+  await app.close();
+  process.exit(0);
+}
+
+app.post('/shutdown', async (_req, reply) => {
+  reply.send({ ok: true, shuttingDown: true, pid: process.pid });
+  setImmediate(() => {
+    void gracefulShutdown();
+  });
+});
 
 app.get('/providers', async () => ({
   providers: Object.values(ADAPTERS).map((a) => ({
@@ -277,8 +344,17 @@ app.delete('/agents/:id', async (req, reply) => {
   return { deleted: true, id };
 });
 
+process.on('SIGINT', () => {
+  void gracefulShutdown();
+});
+process.on('SIGTERM', () => {
+  void gracefulShutdown();
+});
+
 app.listen({ host: HOST, port: PORT }).then(() => {
-  console.log(`[local-agent-hub] Daemon listening strictly on http://${HOST}:${PORT}`);
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(PID_PATH, String(process.pid), 'utf8');
+  console.log(`[local-agent-hub] Daemon (PID ${process.pid}) listening strictly on http://${HOST}:${PORT}`);
   console.log(`[local-agent-hub] SQLite DB: ${DB_PATH}`);
   console.log(`[local-agent-hub] Worktrees: ${WORKTREE_ROOT}`);
 });
