@@ -1,4 +1,25 @@
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
+
+export function buildCrossPlatformEnv(extraEnv?: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...extraEnv };
+  if (process.platform === 'darwin' || process.platform === 'linux') {
+    const home = os.homedir();
+    const extraDirs = [
+      '/opt/homebrew/bin',
+      '/usr/local/bin',
+      path.join(home, '.local', 'bin'),
+      path.join(home, '.npm-global', 'bin'),
+    ];
+    const current = (env.PATH || '').split(':').filter(Boolean);
+    for (const dir of extraDirs) {
+      if (!current.includes(dir)) current.push(dir);
+    }
+    env.PATH = current.join(':');
+  }
+  return env;
+}
 
 function resolveWindowsCommand(command: string): { cmd: string; useShell: boolean } {
   if (process.platform !== 'win32') {
@@ -48,12 +69,14 @@ export function spawnCli(
   extraEnv?: Record<string, string>,
 ): ChildProcess {
   const { cmd, useShell } = resolveWindowsCommand(command);
+  const isPosix = process.platform !== 'win32';
   return spawn(cmd, args, {
     cwd,
-    env: { ...process.env, ...extraEnv },
+    env: buildCrossPlatformEnv(extraEnv),
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
     shell: useShell,
+    detached: isPosix,
   });
 }
 
@@ -67,9 +90,14 @@ export function killProcessTree(child: ChildProcess): Promise<void> {
       execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => resolve());
     } else {
       try {
-        child.kill('SIGTERM');
+        // Kill entire POSIX process group (negative PID) so child tools don't linger
+        process.kill(-child.pid, 'SIGTERM');
       } catch {
-        // ignore
+        try {
+          child.kill('SIGTERM');
+        } catch {
+          // ignore
+        }
       }
       resolve();
     }

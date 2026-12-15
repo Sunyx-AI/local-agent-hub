@@ -6,9 +6,9 @@
 - **硬性并发隔离（`worktree.ts`）**：`mode: "write"` 自动创建独立 `git worktree` 和分支，绝不污染主目录。
 - **极薄 MCP 桥接（`agent-hub-mcp`）**：暴露 5 个工具给主 Agent（如 `agy`），实现多 Agent 编排。
 
-## 快速安装（任意目录克隆一次即可）
+## 快速安装（Windows / macOS / Linux 通用，需要 Node.js 24+）
 
-```powershell
+```bash
 # 1. 安装依赖并编译
 npm install
 npm run build

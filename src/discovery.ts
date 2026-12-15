@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createLineParser, killProcessTree, spawnCli } from './adapters/utils.js';
+import { buildCrossPlatformEnv, createLineParser, killProcessTree, spawnCli } from './adapters/utils.js';
 import type { ProviderId } from './types.js';
 
 export interface DiscoveredProviderInfo {
@@ -27,6 +27,7 @@ function findBinary(cmd: string): string | null {
     const checker = process.platform === 'win32' ? 'where.exe' : 'which';
     const out = execFileSync(checker, [cmd], {
       encoding: 'utf8',
+      env: buildCrossPlatformEnv(),
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     const first = out
