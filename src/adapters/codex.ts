@@ -102,7 +102,9 @@ export const codexAdapter: ProviderAdapter = {
             } else if (evt.type === 'item.completed') {
               if (item.type === 'agent_message' && typeof item.text === 'string') {
                 agentMessages.push(item.text);
-                params.onProgress?.(`💬 输出回复 (${item.text.length} 字)`);
+                const clean = item.text.replace(/\s+/g, ' ').trim();
+                const preview = clean.length > 300 ? `${clean.slice(0, 300)}…` : clean;
+                params.onProgress?.(`💬 ${preview}`);
               } else if (item.type === 'command_execution') {
                 const exit = typeof item.exit_code === 'number' ? item.exit_code : 0;
                 params.onProgress?.(exit === 0 ? '✓ 命令完成 (exit 0)' : `⚠ 命令退出 (exit ${exit})`);

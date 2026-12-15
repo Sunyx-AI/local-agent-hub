@@ -61,7 +61,8 @@ export const claudeAdapter: ProviderAdapter = {
             const text = extractTextFromJsonEvent(evt);
             if (text) {
               chunks.push(text);
-              params.onProgress?.(`💬 ${text.slice(0, 120)}${text.length > 120 ? '...' : ''}`);
+              const clean = text.replace(/\s+/g, ' ').trim();
+              params.onProgress?.(`💬 ${clean.length > 300 ? clean.slice(0, 300) + '…' : clean}`);
             }
           }
         } catch {
