@@ -3,374 +3,945 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>local-agent-hub 本地看板</title>
+  <title>local-agent-hub · 多 Agent 协同工作台</title>
   <style>
     :root {
-      --bg: #0f1117;
-      --panel: #171a23;
-      --panel-2: #1e2230;
-      --border: #2a3042;
-      --text: #e6e9f2;
-      --muted: #8b93a7;
-      --accent: #5b8cff;
-      --ok: #2ecc71;
-      --warn: #f1c40f;
-      --err: #e74c3c;
+      --bg: #08090e;
+      --bg-elev: #0f1119;
+      --surface: #141722;
+      --surface-hover: #1a1e2e;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #eef1f8;
+      --text-dim: #9aa3b8;
+      --text-faint: #667085;
+      --accent: #6c8cff;
+      --accent-2: #8b5cf6;
+      --accent-soft: rgba(108, 140, 255, 0.14);
+      --ok: #22c55e;
+      --ok-soft: rgba(34, 197, 94, 0.14);
+      --warn: #f59e0b;
+      --warn-soft: rgba(245, 158, 11, 0.14);
+      --err: #ef4444;
+      --err-soft: rgba(239, 68, 68, 0.14);
+      --radius: 12px;
+      --radius-sm: 8px;
+      --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
     }
+
     * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
     body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
-      background: var(--bg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background:
+        radial-gradient(900px 420px at 15% -10%, rgba(108, 140, 255, 0.12), transparent 60%),
+        radial-gradient(700px 380px at 85% -10%, rgba(139, 92, 246, 0.10), transparent 60%),
+        var(--bg);
       color: var(--text);
-      line-height: 1.5;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
     }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.22); }
+
+    /* Top Header */
     header {
+      height: 60px;
+      flex-shrink: 0;
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      padding: 14px 22px;
-      background: var(--panel);
+      justify-content: space-between;
+      padding: 0 22px;
+      background: rgba(15, 17, 25, 0.82);
+      backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border);
-      gap: 12px;
-      flex-wrap: wrap;
+      gap: 16px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; }
-    .pill {
-      font-size: 12px;
-      padding: 3px 9px;
-      border-radius: 999px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      color: var(--muted);
-    }
-    .pill.ok { color: var(--ok); border-color: rgba(46,204,113,0.4); }
-    .pill.running { color: var(--accent); border-color: rgba(91,140,255,0.5); }
-    .pill.error { color: var(--err); border-color: rgba(231,76,60,0.5); }
-    .pill.cancelled { color: var(--warn); border-color: rgba(241,196,15,0.4); }
-    .controls { display: flex; align-items: center; gap: 10px; }
-    button {
-      background: var(--panel-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 6px 12px;
-      font-size: 13px;
-      cursor: pointer;
-    }
-    button:hover { border-color: var(--accent); }
-    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    button.danger { border-color: rgba(231,76,60,0.5); color: #ff8073; }
-    button.danger:hover { background: rgba(231,76,60,0.15); }
-    main {
-      max-width: 1260px;
-      margin: 0 auto;
-      padding: 18px 22px 40px;
-      display: grid;
-      gap: 18px;
-    }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 16px;
-    }
-    .card h2 {
-      margin: 0 0 12px;
-      font-size: 15px;
+    .brand {
       display: flex;
-      justify-content: space-between;
       align-items: center;
+      gap: 12px;
     }
-    .muted { color: var(--muted); font-size: 12px; }
-    .models-grid {
+    .logo {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      place-items: center;
+      box-shadow: 0 4px 16px rgba(108, 140, 255, 0.3);
+    }
+    .brand-title {
+      font-weight: 650;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+    }
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-faint);
+      font-family: var(--mono);
+    }
+
+    .header-stats {
+      display: flex;
+      align-items: center;
       gap: 10px;
     }
-    .model-box {
-      background: var(--panel-2);
+    .stat-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      font-size: 12px;
+      color: var(--text-dim);
+      font-family: var(--mono);
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-faint);
+    }
+    .dot.ok {
+      background: var(--ok);
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+      animation: pulse 2.2s infinite;
+    }
+    .dot.err { background: var(--err); box-shadow: 0 0 8px rgba(239, 68, 68, 0.7); }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.55; transform: scale(0.88); }
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Buttons */
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 7px 13px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    button:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    button.primary {
+      background: linear-gradient(135deg, var(--accent), #5273f5);
+      border-color: rgba(108, 140, 255, 0.5);
+      color: #fff;
+      box-shadow: 0 2px 12px rgba(108, 140, 255, 0.25);
+    }
+    button.primary:hover { filter: brightness(1.08); }
+    button.ghost { background: transparent; border-color: transparent; color: var(--text-dim); }
+    button.ghost:hover { background: var(--surface); color: var(--text); }
+    button.danger {
+      background: rgba(239, 68, 68, 0.08);
+      border-color: rgba(239, 68, 68, 0.28);
+      color: #fca5a5;
+    }
+    button.danger:hover { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.5); }
+    button.sm { padding: 5px 10px; font-size: 12px; }
+
+    /* Workspace Layout */
+    .workspace {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 340px 1fr;
+    }
+    @media (max-width: 860px) {
+      .workspace { grid-template-columns: 1fr; }
+      .header-stats { display: none; }
+    }
+
+    /* Left Sidebar */
+    .sidebar {
+      border-right: 1px solid var(--border);
+      background: rgba(15, 17, 25, 0.55);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .sidebar-top {
+      padding: 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .search-box {
+      position: relative;
+    }
+    .search-box input {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px 8px 32px;
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .search-box input:focus { border-color: var(--accent); }
+    .search-box svg {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-faint);
+      pointer-events: none;
+    }
+    .filter-tabs {
+      display: flex;
+      gap: 6px;
+    }
+    .filter-tab {
+      flex: 1;
+      text-align: center;
+      padding: 5px 6px;
+      border-radius: 7px;
+      font-size: 12px;
+      color: var(--text-dim);
+      background: transparent;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+    .filter-tab.active {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .agent-list {
+      flex: 1;
+      overflow-y: auto;
       padding: 10px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
     }
-    .model-box label { font-size: 13px; font-weight: 600; }
-    .model-row { display: flex; gap: 6px; }
-    input[type="text"], textarea {
+    .agent-card {
+      padding: 12px;
+      border-radius: 10px;
+      background: transparent;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .agent-card:hover { background: rgba(255, 255, 255, 0.03); border-color: var(--border); }
+    .agent-card.active {
+      background: var(--surface);
+      border-color: rgba(108, 140, 255, 0.45);
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+    }
+    .agent-card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .agent-card-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .agent-card-meta {
+      margin-top: 8px;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      font-family: var(--mono);
+    }
+    .badge.done { background: var(--ok-soft); color: #4ade80; }
+    .badge.running { background: var(--accent-soft); color: #93b4ff; }
+    .badge.error { background: var(--err-soft); color: #f87171; }
+    .badge.cancelled { background: var(--warn-soft); color: #fbbf24; }
+    .badge.provider { background: rgba(139, 92, 246, 0.16); color: #c4b5fd; }
+    .badge.mode-write { background: rgba(245, 158, 11, 0.12); color: #fcd34d; }
+    .badge.mode-readonly { background: rgba(255, 255, 255, 0.06); color: var(--text-dim); }
+    .badge.branch { background: rgba(34, 197, 94, 0.10); color: #86efac; }
+
+    /* Right Detail Panel */
+    .main-pane {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: transparent;
+    }
+    .detail-header {
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      background: rgba(15, 17, 25, 0.35);
+    }
+    .detail-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 650;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .detail-sub {
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      font-size: 12px;
+      color: var(--text-dim);
+      font-family: var(--mono);
+    }
+    .detail-actions { display: flex; gap: 8px; flex-shrink: 0; }
+
+    .chat-stream {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .bubble {
+      max-width: 86%;
+      padding: 12px 15px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      line-height: 1.62;
+      white-space: pre-wrap;
+      word-break: break-word;
+      border: 1px solid var(--border);
+    }
+    .bubble.user {
+      align-self: flex-end;
+      background: linear-gradient(135deg, rgba(108, 140, 255, 0.18), rgba(139, 92, 246, 0.14));
+      border-color: rgba(108, 140, 255, 0.35);
+    }
+    .bubble.assistant {
+      align-self: flex-start;
+      background: var(--surface);
+      border-color: var(--border);
+    }
+    .bubble.system {
+      align-self: center;
+      max-width: 92%;
+      background: rgba(239, 68, 68, 0.10);
+      border-color: rgba(239, 68, 68, 0.3);
+      color: #fecaca;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .bubble-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 6px;
+      font-size: 11px;
+      color: var(--text-faint);
+      font-family: var(--mono);
+    }
+
+    .composer {
+      padding: 14px 24px 18px;
+      border-top: 1px solid var(--border);
+      background: rgba(15, 17, 25, 0.65);
+    }
+    .composer-box {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      transition: border-color 0.15s;
+    }
+    .composer-box:focus-within { border-color: var(--accent); }
+    .composer-box textarea {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13.5px;
+      resize: none;
+      outline: none;
+      max-height: 140px;
+    }
+
+    /* Empty State */
+    .empty-state {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 24px;
+      text-align: center;
+      color: var(--text-dim);
+    }
+    .empty-icon {
+      width: 56px;
+      height: 56px;
+      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      margin-bottom: 16px;
+      color: var(--accent);
+    }
+    .empty-state h3 { margin: 0 0 6px; color: var(--text); font-size: 16px; }
+    .empty-state p { margin: 0 0 20px; font-size: 13px; max-width: 440px; }
+    .prompt-chips {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
+      max-width: 520px;
+    }
+    .prompt-chip {
+      text-align: left;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--text-dim);
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .prompt-chip:hover { border-color: var(--accent); color: var(--text); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.62);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 560px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+    }
+    .modal-head {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-head h3 { margin: 0; font-size: 15px; }
+    .modal-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; max-height: 75vh; overflow-y: auto; }
+    .modal-foot {
+      padding: 12px 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label { font-size: 12px; font-weight: 600; color: var(--text-dim); }
+    .field input, .field select, .field textarea {
       width: 100%;
       background: var(--bg);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 6px 8px;
+      border-radius: 8px;
+      padding: 8px 10px;
       font-size: 13px;
       font-family: inherit;
+      outline: none;
     }
-    .split {
-      display: grid;
-      grid-template-columns: 360px 1fr;
-      gap: 16px;
-      align-items: start;
-    }
-    @media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
-    .agent-list { display: flex; flex-direction: column; gap: 8px; max-height: 620px; overflow-y: auto; }
-    .agent-item {
-      background: var(--panel-2);
+    .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); }
+    .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .model-item {
+      padding: 12px;
+      border-radius: 10px;
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
-      cursor: pointer;
-    }
-    .agent-item.active { border-color: var(--accent); background: #21283b; }
-    .agent-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .agent-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .meta { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--muted); }
-    .messages {
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      max-height: 440px;
-      overflow-y: auto;
-      padding: 10px;
+      gap: 6px;
+    }
+    .model-item-top { display: flex; justify-content: space-between; align-items: center; }
+    .model-item-row { display: flex; gap: 8px; }
+    .model-item-row input {
+      flex: 1;
       background: var(--bg);
+      color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      margin: 12px 0;
-    }
-    .msg {
-      padding: 8px 10px;
-      border-radius: 6px;
+      border-radius: 7px;
+      padding: 6px 10px;
       font-size: 13px;
-      white-space: pre-wrap;
-      word-break: break-word;
+      font-family: var(--mono);
     }
-    .msg.user { background: #1d273d; border-left: 3px solid var(--accent); }
-    .msg.assistant { background: #182320; border-left: 3px solid var(--ok); }
-    .msg.system { background: #2b1a1c; border-left: 3px solid var(--err); }
-    .msg-role { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
-    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+
+    /* Toast */
     .toast {
       position: fixed;
-      right: 18px;
-      bottom: 18px;
-      background: var(--panel-2);
+      right: 22px;
+      bottom: 22px;
+      background: var(--surface);
       border: 1px solid var(--accent);
-      padding: 8px 14px;
-      border-radius: 8px;
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 10px;
       font-size: 13px;
-      display: none;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 100;
     }
+    .toast.show { opacity: 1; transform: translateY(0); }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
-      <span>local-agent-hub</span>
-      <span id="health-pill" class="pill">连接中...</span>
-      <span id="meta-pill" class="pill">127.0.0.1 仅本机</span>
+      <div class="logo">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/>
+          <path d="M12 8v4m0 0-5 4m5-4 5 4"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">local-agent-hub</div>
+        <div class="brand-sub">127.0.0.1 · 零公网暴露本地协同底座</div>
+      </div>
     </div>
-    <div class="controls">
-      <label class="muted"><input type="checkbox" id="auto-refresh" checked /> 自动刷新 (2s)</label>
-      <button onclick="refreshAll()">刷新</button>
-      <button class="danger" onclick="shutdownDaemon()">关闭守护进程</button>
+
+    <div class="header-stats">
+      <div class="stat-chip"><span id="health-dot" class="dot"></span><span id="health-text">连接中...</span></div>
+      <div class="stat-chip" id="concurrency-chip">并发 0/6</div>
+    </div>
+
+    <div class="header-actions">
+      <button class="primary" onclick="openModal('create-modal')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
+        新建子 Agent
+      </button>
+      <button onclick="openModelsModal()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        模型配置
+      </button>
+      <button class="danger" onclick="shutdownDaemon()">停止守护进程</button>
     </div>
   </header>
 
-  <main>
-    <section class="card">
-      <h2>
-        <span>独立持久化模型配置（与各 CLI 原生配置互不干扰）</span>
-        <span id="config-path" class="muted"></span>
-      </h2>
-      <div id="models-grid" class="models-grid"></div>
-    </section>
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="search-box">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="search-input" type="text" placeholder="搜索标题、Provider 或分支..." oninput="renderAgentList()" />
+        </div>
+        <div class="filter-tabs">
+          <div class="filter-tab active" data-filter="all" onclick="setFilter('all', this)">全部</div>
+          <div class="filter-tab" data-filter="running" onclick="setFilter('running', this)">运行中</div>
+          <div class="filter-tab" data-filter="done" onclick="setFilter('done', this)">已完成</div>
+          <div class="filter-tab" data-filter="error" onclick="setFilter('error', this)">异常</div>
+        </div>
+      </div>
+      <div id="agent-list" class="agent-list"></div>
+    </aside>
 
-    <section class="split">
-      <div class="card">
-        <h2>
-          <span>子 Agent 列表</span>
-          <span id="agent-count" class="muted">0 个</span>
-        </h2>
-        <div id="agent-list" class="agent-list"></div>
+    <section class="main-pane" id="main-pane">
+      <div id="empty-state" class="empty-state">
+        <div class="empty-icon">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>
+          </svg>
+        </div>
+        <h3>等待子 Agent 加入协作</h3>
+        <p>你可以点右上角「新建子 Agent」直接测试，或直接在 agy 对话中下达协作指令，子 Agent 会实时出现在这里。</p>
+        <div class="prompt-chips">
+          <div class="prompt-chip" onclick="copyText('用 local-agent-hub 拉起一个 codex 子 Agent，用 readonly 模式帮我总结当前目录结构并汇报。')">
+            <span>“用 local-agent-hub 拉起一个 codex，用 readonly 模式总结项目结构”</span>
+            <span class="badge mode-readonly">复制</span>
+          </div>
+          <div class="prompt-chip" onclick="copyText('用 local-agent-hub 并行派活：让 trae-cli 在独立分支实现功能，让 claude 用 readonly 模式审查代码。')">
+            <span>“并行派活：trae-cli 独立分支写代码 + claude 只读审查”</span>
+            <span class="badge mode-readonly">复制</span>
+          </div>
+        </div>
       </div>
 
-      <div class="card">
-        <h2>
-          <span id="detail-title">选择一个子 Agent 查看详情</span>
-          <span id="detail-status"></span>
-        </h2>
-        <div id="detail-meta" class="muted"></div>
-        <div id="detail-actions" class="actions"></div>
-        <div id="detail-messages" class="messages">
-          <div class="muted">暂无内容</div>
+      <div id="detail-view" style="display:none; flex:1; flex-direction:column; min-height:0;">
+        <div class="detail-header">
+          <div>
+            <h2 class="detail-title">
+              <span id="detail-title"></span>
+              <span id="detail-status-badge"></span>
+            </h2>
+            <div id="detail-meta" class="detail-sub"></div>
+          </div>
+          <div id="detail-actions" class="detail-actions"></div>
         </div>
-        <div id="followup-box" style="display:none;">
-          <textarea id="followup-input" rows="2" placeholder="给当前子 Agent 追发一条指令（延续 session 上下文）..."></textarea>
-          <div class="actions">
-            <button class="primary" onclick="sendFollowup()">发送追问</button>
+        <div id="chat-stream" class="chat-stream"></div>
+        <div class="composer" id="composer">
+          <div class="composer-box">
+            <textarea id="followup-input" rows="2" placeholder="输入追问或返工意见，延续当前 Session 上下文... (Ctrl + Enter 发送)" onkeydown="handleComposerKey(event)"></textarea>
+            <button class="primary sm" onclick="sendFollowup()">发送</button>
           </div>
         </div>
       </div>
     </section>
-  </main>
+  </div>
+
+  <!-- Models Modal -->
+  <div id="models-modal" class="modal-backdrop" onclick="if(event.target===this) closeModal('models-modal')">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>独立持久化模型配置</h3>
+        <button class="ghost sm" onclick="closeModal('models-modal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="font-size:12px; color:var(--text-dim);">
+          配置保存在 <code id="config-path" style="color:var(--text); font-family:var(--mono);">~/.local-agent-hub/config.json</code>，热生效且绝不修改 Claude Code / Codex 原生配置。留空表示沿用原 CLI 默认模型。
+        </div>
+        <div id="models-list" style="display:flex; flex-direction:column; gap:10px;"></div>
+      </div>
+      <div class="modal-foot">
+        <button onclick="closeModal('models-modal')">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Agent Modal -->
+  <div id="create-modal" class="modal-backdrop" onclick="if(event.target===this) closeModal('create-modal')">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>新建子 Agent 任务</h3>
+        <button class="ghost sm" onclick="closeModal('create-modal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label>任务标题</label>
+          <input id="new-title" type="text" placeholder="例如：分析项目架构 / 编写单元测试" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>Provider</label>
+            <select id="new-provider">
+              <option value="codex">codex</option>
+              <option value="claude">claude</option>
+              <option value="trae-cli">trae-cli</option>
+              <option value="agy">agy</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>权限模式</label>
+            <select id="new-mode">
+              <option value="readonly">readonly（只读安全）</option>
+              <option value="write">write（自动 git worktree 隔离）</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>工作目录（绝对路径）</label>
+            <input id="new-cwd" type="text" value="D:\\CAE-master" />
+          </div>
+          <div class="field">
+            <label>模型（可选，留空用默认）</label>
+            <input id="new-model" type="text" placeholder="例如 gpt-6-luna" />
+          </div>
+        </div>
+        <div class="field">
+          <label>初始 Prompt</label>
+          <textarea id="new-prompt" rows="3" placeholder="告诉子 Agent 要做什么..."></textarea>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button onclick="closeModal('create-modal')">取消</button>
+        <button class="primary" onclick="createAgentFromUI()">立即启动</button>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" class="toast"></div>
 
   <script>
+    let allAgents = [];
     let selectedAgentId = null;
-    let timer = null;
+    let currentFilter = 'all';
 
     function showToast(msg) {
       const el = document.getElementById('toast');
       el.textContent = msg;
-      el.style.display = 'block';
+      el.classList.add('show');
       clearTimeout(el._t);
-      el._t = setTimeout(() => { el.style.display = 'none'; }, 2400);
+      el._t = setTimeout(() => el.classList.remove('show'), 2400);
     }
 
-    function escapeHtml(str) {
-      return String(str ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function copyText(text) {
+      navigator.clipboard?.writeText(text).then(() => showToast('已复制到剪贴板'));
+    }
+
+    function openModal(id) { document.getElementById(id).classList.add('open'); }
+    function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+    function setFilter(filter, el) {
+      currentFilter = filter;
+      document.querySelectorAll('.filter-tab').forEach((t) => t.classList.remove('active'));
+      el.classList.add('active');
+      renderAgentList();
+    }
+
+    function formatTime(iso) {
+      if (!iso) return '';
+      const diff = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+      if (diff < 60) return diff + 's 前';
+      if (diff < 3600) return Math.floor(diff / 60) + 'm 前';
+      if (diff < 86400) return Math.floor(diff / 3600) + 'h 前';
+      return iso.slice(5, 16).replace('T', ' ');
     }
 
     async function loadHealth() {
-      const pill = document.getElementById('health-pill');
-      const meta = document.getElementById('meta-pill');
+      const dot = document.getElementById('health-dot');
+      const txt = document.getElementById('health-text');
+      const conc = document.getElementById('concurrency-chip');
       try {
         const res = await fetch('/health');
         const h = await res.json();
-        pill.textContent = '运行中 · PID ' + h.pid;
-        pill.className = 'pill ok';
-        meta.textContent = h.host + ':' + h.port + ' · 并发 ' + h.runningCount + '/' + h.maxConcurrency;
+        dot.className = 'dot ok';
+        txt.textContent = 'PID ' + h.pid;
+        conc.textContent = '并发 ' + h.runningCount + '/' + h.maxConcurrency;
       } catch {
-        pill.textContent = '已停止';
-        pill.className = 'pill error';
+        dot.className = 'dot err';
+        txt.textContent = '守护进程已停止';
       }
     }
 
-    async function loadProviders() {
-      try {
-        const res = await fetch('/providers');
-        const data = await res.json();
-        document.getElementById('config-path').textContent = data.configPath || '';
-        const grid = document.getElementById('models-grid');
-        // Avoid wiping focused input
-        if (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.providerInput) {
-          return;
-        }
-        grid.innerHTML = (data.providers || []).map((p) => {
-          const val = p.configuredDefaultModel || '';
-          return '<div class="model-box">' +
-            '<label>' + escapeHtml(p.id) + '</label>' +
-            '<div class="muted">' + escapeHtml(p.description) + '</div>' +
-            '<div class="model-row">' +
-              '<input type="text" data-provider-input="' + escapeHtml(p.id) + '" id="model-' + escapeHtml(p.id) + '" value="' + escapeHtml(val) + '" placeholder="留空 = 沿用原 CLI 默认" />' +
-              '<button onclick="saveModel(\\'' + escapeHtml(p.id) + '\\')">保存</button>' +
-            '</div>' +
-          '</div>';
-        }).join('');
-      } catch {}
+    async function openModelsModal() {
+      openModal('models-modal');
+      const res = await fetch('/providers');
+      const data = await res.json();
+      document.getElementById('config-path').textContent = data.configPath || '';
+      const list = document.getElementById('models-list');
+      list.innerHTML = (data.providers || []).map((p) => {
+        const val = p.configuredDefaultModel || '';
+        return '<div class="model-item">' +
+          '<div class="model-item-top">' +
+            '<span class="badge provider">' + escapeHtml(p.id) + '</span>' +
+            '<span style="font-size:11px; color:var(--text-faint);">' + (val ? '已独立覆盖' : '跟随原 CLI 默认') + '</span>' +
+          '</div>' +
+          '<div style="font-size:12px; color:var(--text-dim);">' + escapeHtml(p.description) + '</div>' +
+          '<div class="model-item-row">' +
+            '<input id="cfg-' + escapeHtml(p.id) + '" type="text" value="' + escapeHtml(val) + '" placeholder="留空 = 沿用原 CLI 默认" />' +
+            '<button class="primary sm" onclick="saveModel(\\'' + escapeHtml(p.id) + '\\')">保存</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
     }
 
     async function saveModel(provider) {
-      const input = document.getElementById('model-' + provider);
-      const model = input ? input.value.trim() : '';
+      const val = document.getElementById('cfg-' + provider).value.trim();
       const res = await fetch('/config/model', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, model: model || null }),
+        body: JSON.stringify({ provider, model: val || null }),
       });
       if (res.ok) {
-        showToast('已保存 ' + provider + ' 默认模型：' + (model || '沿用原 CLI 默认'));
-        loadProviders();
+        showToast('已更新 ' + provider + ' 模型：' + (val || '沿用原 CLI 默认'));
+        openModelsModal();
       } else {
         showToast('保存失败');
       }
+    }
+
+    async function createAgentFromUI() {
+      const title = document.getElementById('new-title').value.trim() || '看板任务';
+      const provider = document.getElementById('new-provider').value;
+      const mode = document.getElementById('new-mode').value;
+      const cwd = document.getElementById('new-cwd').value.trim();
+      const model = document.getElementById('new-model').value.trim();
+      const prompt = document.getElementById('new-prompt').value.trim();
+      if (!cwd || !prompt) {
+        showToast('请填写工作目录和 Prompt');
+        return;
+      }
+      const body = { title, provider, mode, cwd, prompt };
+      if (model) body.model = model;
+      const res = await fetch('/agents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast('启动失败：' + (data.error || res.status));
+        return;
+      }
+      closeModal('create-modal');
+      document.getElementById('new-prompt').value = '';
+      selectedAgentId = data.agent.id;
+      showToast('已拉起 ' + provider + ' 子 Agent');
+      await refreshAll();
     }
 
     async function loadAgents() {
       try {
         const res = await fetch('/agents');
         const data = await res.json();
-        const agents = data.agents || [];
-        document.getElementById('agent-count').textContent = agents.length + ' 个';
-        const listEl = document.getElementById('agent-list');
-        if (agents.length === 0) {
-          listEl.innerHTML = '<div class="muted">当前还没有子 Agent，去 agy 里派个任务试试吧。</div>';
-          return;
-        }
-        if (!selectedAgentId && agents.length > 0) {
-          selectedAgentId = agents[0].id;
-        }
-        listEl.innerHTML = agents.map((a) => {
-          const active = a.id === selectedAgentId ? ' active' : '';
-          const statusClass = a.status === 'done' ? 'ok' : a.status;
-          return '<div class="agent-item' + active + '" onclick="selectAgent(\\'' + escapeHtml(a.id) + '\\')">' +
-            '<div class="agent-top">' +
-              '<span class="agent-title">' + escapeHtml(a.title) + '</span>' +
-              '<span class="pill ' + statusClass + '">' + escapeHtml(a.status) + '</span>' +
-            '</div>' +
-            '<div class="meta">' +
-              '<span>' + escapeHtml(a.provider) + (a.model ? '/' + escapeHtml(a.model) : '') + '</span>' +
-              '<span>· ' + escapeHtml(a.mode) + '</span>' +
-              (a.branch_name ? '<span>· ' + escapeHtml(a.branch_name) + '</span>' : '') +
-            '</div>' +
-          '</div>';
-        }).join('');
-
+        allAgents = data.agents || [];
+        renderAgentList();
         if (selectedAgentId) {
+          const exists = allAgents.some((a) => a.id === selectedAgentId);
+          if (exists) await loadAgentDetail(selectedAgentId);
+          else { selectedAgentId = null; showEmpty(); }
+        } else if (allAgents.length > 0) {
+          selectedAgentId = allAgents[0].id;
+          renderAgentList();
           await loadAgentDetail(selectedAgentId);
+        } else {
+          showEmpty();
         }
       } catch {}
     }
 
+    function showEmpty() {
+      document.getElementById('empty-state').style.display = 'flex';
+      document.getElementById('detail-view').style.display = 'none';
+    }
+
+    function renderAgentList() {
+      const q = document.getElementById('search-input').value.trim().toLowerCase();
+      const filtered = allAgents.filter((a) => {
+        if (currentFilter !== 'all' && a.status !== currentFilter) return false;
+        if (!q) return true;
+        return (a.title + ' ' + a.provider + ' ' + (a.branch_name || '') + ' ' + (a.model || '')).toLowerCase().includes(q);
+      });
+      const listEl = document.getElementById('agent-list');
+      if (filtered.length === 0) {
+        listEl.innerHTML = '<div style="padding:24px 12px; text-align:center; color:var(--text-faint); font-size:12.5px;">暂无匹配的子 Agent</div>';
+        return;
+      }
+      listEl.innerHTML = filtered.map((a) => {
+        const active = a.id === selectedAgentId ? ' active' : '';
+        return '<div class="agent-card' + active + '" onclick="selectAgent(\\'' + escapeHtml(a.id) + '\\')">' +
+          '<div class="agent-card-top">' +
+            '<span class="agent-card-title">' + escapeHtml(a.title) + '</span>' +
+            '<span class="badge ' + escapeHtml(a.status) + '">' + escapeHtml(a.status) + '</span>' +
+          '</div>' +
+          '<div class="agent-card-meta">' +
+            '<span class="badge provider">' + escapeHtml(a.provider) + '</span>' +
+            '<span class="badge mode-' + escapeHtml(a.mode) + '">' + escapeHtml(a.mode) + '</span>' +
+            (a.branch_name ? '<span class="badge branch">' + escapeHtml(a.branch_name) + '</span>' : '') +
+            '<span style="margin-left:auto; color:var(--text-faint);">' + formatTime(a.updated_at) + '</span>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
     async function selectAgent(id) {
       selectedAgentId = id;
-      await loadAgents();
+      renderAgentList();
+      await loadAgentDetail(id);
     }
 
     async function loadAgentDetail(id) {
       const res = await fetch('/agents/' + encodeURIComponent(id));
-      if (!res.ok) {
-        selectedAgentId = null;
-        return;
-      }
+      if (!res.ok) return;
       const { agent, messages } = await res.json();
-      document.getElementById('detail-title').textContent = agent.title + ' (' + agent.id + ')';
-      const statusClass = agent.status === 'done' ? 'ok' : agent.status;
-      document.getElementById('detail-status').innerHTML = '<span class="pill ' + statusClass + '">' + escapeHtml(agent.status) + '</span>';
+      document.getElementById('empty-state').style.display = 'none';
+      document.getElementById('detail-view').style.display = 'flex';
+
+      document.getElementById('detail-title').textContent = agent.title;
+      document.getElementById('detail-status-badge').innerHTML =
+        '<span class="badge ' + escapeHtml(agent.status) + '">' + escapeHtml(agent.status) + '</span>';
+
       document.getElementById('detail-meta').innerHTML =
-        'Provider: <b>' + escapeHtml(agent.provider) + '</b>' +
-        ' · Model: <b>' + escapeHtml(agent.model || 'CLI 默认') + '</b>' +
-        ' · Mode: <b>' + escapeHtml(agent.mode) + '</b><br/>' +
-        '目录: ' + escapeHtml(agent.effective_cwd) +
-        (agent.branch_name ? ' · 分支: <b>' + escapeHtml(agent.branch_name) + '</b>' : '') +
-        (agent.cli_session_id ? '<br/>Session ID: ' + escapeHtml(agent.cli_session_id) : '');
+        '<span class="badge provider">' + escapeHtml(agent.provider) + (agent.model ? ' / ' + escapeHtml(agent.model) : '') + '</span>' +
+        '<span class="badge mode-' + escapeHtml(agent.mode) + '">' + escapeHtml(agent.mode) + '</span>' +
+        (agent.branch_name ? '<span class="badge branch" style="cursor:pointer;" onclick="copyText(\\'' + escapeHtml(agent.branch_name) + '\\')" title="点击复制分支名">' + escapeHtml(agent.branch_name) + '</span>' : '') +
+        '<span>' + escapeHtml(agent.effective_cwd) + '</span>';
 
-      const actions = [];
+      const btns = [];
       if (agent.status === 'running') {
-        actions.push('<button class="danger" onclick="cancelAgent(\\'' + escapeHtml(agent.id) + '\\')">中止运行</button>');
+        btns.push('<button class="danger sm" onclick="cancelAgent(\\'' + escapeHtml(agent.id) + '\\')">中止</button>');
       }
-      actions.push('<button class="danger" onclick="deleteAgent(\\'' + escapeHtml(agent.id) + '\\', true)">删除记录并清理 Worktree</button>');
-      document.getElementById('detail-actions').innerHTML = actions.join('');
+      btns.push('<button class="danger sm" onclick="deleteAgent(\\'' + escapeHtml(agent.id) + '\\', true)">删除并清理</button>');
+      document.getElementById('detail-actions').innerHTML = btns.join('');
 
-      const msgEl = document.getElementById('detail-messages');
-      if (!messages || messages.length === 0) {
-        msgEl.innerHTML = '<div class="muted">暂无消息</div>';
-      } else {
-        msgEl.innerHTML = messages.map((m) =>
-          '<div class="msg ' + escapeHtml(m.role) + '">' +
-            '<div class="msg-role">' + escapeHtml(m.role) + ' · ' + escapeHtml(m.created_at) + '</div>' +
-            escapeHtml(m.content) +
-          '</div>'
-        ).join('');
+      const stream = document.getElementById('chat-stream');
+      const nearBottom = stream.scrollHeight - stream.scrollTop - stream.clientHeight < 60;
+      stream.innerHTML = (messages || []).map((m) =>
+        '<div class="bubble ' + escapeHtml(m.role) + '">' +
+          '<div class="bubble-head"><span>' + escapeHtml(m.role.toUpperCase()) + '</span><span>' + formatTime(m.created_at) + '</span></div>' +
+          escapeHtml(m.content) +
+        '</div>'
+      ).join('') || '<div style="color:var(--text-faint); font-size:13px;">等待输出...</div>';
+      if (nearBottom) stream.scrollTop = stream.scrollHeight;
+
+      document.getElementById('composer').style.display = agent.status === 'running' ? 'none' : 'block';
+    }
+
+    function handleComposerKey(e) {
+      if (e.ctrlKey && e.key === 'Enter') {
+        e.preventDefault();
+        sendFollowup();
       }
-      document.getElementById('followup-box').style.display = agent.status === 'running' ? 'none' : 'block';
     }
 
     async function sendFollowup() {
@@ -385,8 +956,8 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       });
       if (res.ok) {
         input.value = '';
-        showToast('已发送追问');
-        refreshAll();
+        showToast('追问已发送');
+        await refreshAll();
       } else {
         showToast('发送失败');
       }
@@ -394,17 +965,15 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
 
     async function cancelAgent(id) {
       await fetch('/agents/' + encodeURIComponent(id) + '/cancel', { method: 'POST' });
-      showToast('已中止 ' + id);
-      refreshAll();
+      showToast('已中止运行');
+      await refreshAll();
     }
 
     async function deleteAgent(id, cleanupWorktree) {
-      await fetch('/agents/' + encodeURIComponent(id) + '?cleanupWorktree=' + (cleanupWorktree ? 'true' : 'false'), {
-        method: 'DELETE',
-      });
+      await fetch('/agents/' + encodeURIComponent(id) + '?cleanupWorktree=' + (cleanupWorktree ? 'true' : 'false'), { method: 'DELETE' });
       if (selectedAgentId === id) selectedAgentId = null;
-      showToast('已删除 ' + id);
-      refreshAll();
+      showToast('已删除并清理');
+      await refreshAll();
     }
 
     async function shutdownDaemon() {
@@ -415,19 +984,11 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
     }
 
     async function refreshAll() {
-      await Promise.all([loadHealth(), loadProviders(), loadAgents()]);
+      await Promise.all([loadHealth(), loadAgents()]);
     }
 
-    function setupPolling() {
-      clearInterval(timer);
-      if (document.getElementById('auto-refresh').checked) {
-        timer = setInterval(refreshAll, 2000);
-      }
-    }
-
-    document.getElementById('auto-refresh').addEventListener('change', setupPolling);
     refreshAll();
-    setupPolling();
+    setInterval(refreshAll, 2000);
   </script>
 </body>
 </html>`;
