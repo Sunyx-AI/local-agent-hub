@@ -103,7 +103,6 @@ function discoverClaudeModels(): string[] {
 }
 
 function discoverAgyModels(): string[] {
-  // Antigravity CLI manages models via account/settings; provide common aliases + allow custom input
   const models: string[] = [];
   const home = os.homedir();
   const cfgPath = path.join(home, '.gemini', 'config', 'config.json');
@@ -115,6 +114,17 @@ function discoverAgyModels(): string[] {
   } catch {
     // ignore
   }
+  // Built-in Antigravity CLI available model catalog
+  models.push(
+    'gemini-4-neon',
+    'gemini-4-carbon',
+    'gemini-4-hydrogen',
+    'gemini-pro-orchestrator-neon',
+    'gemini-pro-orchestrator',
+    'gemini-pro-orchestrator-argon',
+    'claude-opus-5-5',
+    'claude-sonnet-5-5',
+  );
   return uniqueStrings(models);
 }
 

@@ -355,11 +355,10 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
     }
     .bubble {
       max-width: 86%;
-      padding: 12px 15px;
+      padding: 12px 16px;
       border-radius: 12px;
       font-size: 13.5px;
-      line-height: 1.62;
-      white-space: pre-wrap;
+      line-height: 1.65;
       word-break: break-word;
       border: 1px solid var(--border);
     }
@@ -367,6 +366,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       align-self: flex-end;
       background: linear-gradient(135deg, rgba(108, 140, 255, 0.18), rgba(139, 92, 246, 0.14));
       border-color: rgba(108, 140, 255, 0.35);
+      white-space: pre-wrap;
     }
     .bubble.assistant {
       align-self: flex-start;
@@ -381,6 +381,60 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       color: #fecaca;
       font-family: var(--mono);
       font-size: 12px;
+      white-space: pre-wrap;
+    }
+    /* Markdown body typography */
+    .md-body > *:first-child { margin-top: 0; }
+    .md-body > *:last-child { margin-bottom: 0; }
+    .md-body p { margin: 0 0 10px; }
+    .md-body h1, .md-body h2, .md-body h3, .md-body h4 {
+      margin: 14px 0 8px;
+      font-weight: 650;
+      color: #f8fafc;
+      line-height: 1.35;
+    }
+    .md-body h1 { font-size: 16.5px; }
+    .md-body h2 { font-size: 15px; }
+    .md-body h3 { font-size: 14px; }
+    .md-body strong { color: #ffffff; font-weight: 650; }
+    .md-body em { color: #cbd5e1; }
+    .md-body ul, .md-body ol { margin: 6px 0 10px; padding-left: 20px; }
+    .md-body li { margin: 4px 0; }
+    .md-body code {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #93c5fd;
+      padding: 1.5px 5px;
+      border-radius: 5px;
+    }
+    .md-body pre {
+      margin: 10px 0;
+      padding: 12px 14px;
+      background: #090b10;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      overflow-x: auto;
+    }
+    .md-body pre code {
+      background: transparent;
+      color: #e2e8f0;
+      padding: 0;
+      font-size: 12.5px;
+      line-height: 1.55;
+    }
+    .md-body blockquote {
+      margin: 8px 0;
+      padding: 6px 12px;
+      border-left: 3px solid var(--accent);
+      background: rgba(108, 140, 255, 0.08);
+      color: var(--text-dim);
+      border-radius: 0 6px 6px 0;
+    }
+    .md-body hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 12px 0;
     }
     .bubble-head {
       display: flex;
@@ -743,6 +797,92 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
+    function formatInlineMd(text) {
+      let s = escapeHtml(text);
+      // Inline code first so markdown inside backticks isn't parsed
+      const codeSpans = [];
+      s = s.replace(/\`([^\`]+)\`/g, (_, code) => {
+        const idx = codeSpans.length;
+        codeSpans.push('<code>' + code + '</code>');
+        return '@@CODE_' + idx + '@@';
+      });
+      s = s.replace(/\\*\\*([^\\*]+)\\*\\*/g, '<strong>$1</strong>');
+      s = s.replace(/(^|[^\\*])\\*([^\\*\\n]+)\\*(?!\\*)/g, '$1<em>$2</em>');
+      s = s.replace(/@@CODE_(\\d+)@@/g, (_, i) => codeSpans[Number(i)]);
+      return s;
+    }
+
+    function renderMarkdown(raw) {
+      const text = String(raw ?? '').replace(/\\r\\n/g, '\\n');
+      const codeBlocks = [];
+      // Extract fenced code blocks first
+      const stripped = text.replace(/\`\`\`([a-zA-Z0-9_-]*)\\n([\\s\\S]*?)\`\`\`/g, (_, _lang, code) => {
+        const idx = codeBlocks.length;
+        codeBlocks.push('<pre><code>' + escapeHtml(code.replace(/\\n$/, '')) + '</code></pre>');
+        return '\\n@@BLOCK_' + idx + '@@\\n';
+      });
+
+      const lines = stripped.split('\\n');
+      const out = [];
+      let inUl = false;
+      let inOl = false;
+
+      const closeLists = () => {
+        if (inUl) { out.push('</ul>'); inUl = false; }
+        if (inOl) { out.push('</ol>'); inOl = false; }
+      };
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) {
+          closeLists();
+          continue;
+        }
+        const blockMatch = trimmed.match(/^@@BLOCK_(\\d+)@@$/);
+        if (blockMatch) {
+          closeLists();
+          out.push(codeBlocks[Number(blockMatch[1])]);
+          continue;
+        }
+        if (/^(-{3,}|\\*{3,})$/.test(trimmed)) {
+          closeLists();
+          out.push('<hr/>');
+          continue;
+        }
+        const hMatch = trimmed.match(/^(#{1,4})\\s+(.*)$/);
+        if (hMatch) {
+          closeLists();
+          const lvl = hMatch[1].length;
+          out.push('<h' + lvl + '>' + formatInlineMd(hMatch[2]) + '</h' + lvl + '>');
+          continue;
+        }
+        const bqMatch = trimmed.match(/^>\\s?(.*)$/);
+        if (bqMatch) {
+          closeLists();
+          out.push('<blockquote>' + formatInlineMd(bqMatch[1]) + '</blockquote>');
+          continue;
+        }
+        const ulMatch = trimmed.match(/^[-*]\\s+(.*)$/);
+        if (ulMatch) {
+          if (inOl) { out.push('</ol>'); inOl = false; }
+          if (!inUl) { out.push('<ul>'); inUl = true; }
+          out.push('<li>' + formatInlineMd(ulMatch[1]) + '</li>');
+          continue;
+        }
+        const olMatch = trimmed.match(/^\\d+\\.\\s+(.*)$/);
+        if (olMatch) {
+          if (inUl) { out.push('</ul>'); inUl = false; }
+          if (!inOl) { out.push('<ol>'); inOl = true; }
+          out.push('<li>' + formatInlineMd(olMatch[1]) + '</li>');
+          continue;
+        }
+        closeLists();
+        out.push('<p>' + formatInlineMd(line) + '</p>');
+      }
+      closeLists();
+      return '<div class="md-body">' + out.join('') + '</div>';
+    }
+
     function copyText(text) {
       navigator.clipboard?.writeText(text).then(() => showToast('已复制到剪贴板'));
     }
@@ -1006,7 +1146,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
       stream.innerHTML = (messages || []).map((m) =>
         '<div class="bubble ' + escapeHtml(m.role) + '">' +
           '<div class="bubble-head"><span>' + escapeHtml(m.role.toUpperCase()) + '</span><span>' + formatTime(m.created_at) + '</span></div>' +
-          escapeHtml(m.content) +
+          (m.role === 'assistant' ? renderMarkdown(m.content) : escapeHtml(m.content)) +
         '</div>'
       ).join('') || '<div style="color:var(--text-faint); font-size:13px;">等待输出...</div>';
       if (nearBottom) stream.scrollTop = stream.scrollHeight;
